@@ -47,7 +47,8 @@ scripts/            backup.ps1, the standalone daily backup
 ```
 npm test                    # the unit tests (vitest, tests/ and src/modules/*/tests/)
 npx vitest run <file>       # one test file
-npm run check               # incremental typecheck (the mail core's too) and cached lint
+npm run check               # incremental typecheck (the mail core's too) and cached lint; in a fresh clone
+                            # run npx astro sync (or a build) first, for Astro's generated types
 npm run validate            # astro check, lint, format check, build, unit tests: what CI runs first
 npm run quality             # the web-quality gate for a site change
 npm run test:browser        # the browser suite; once: npx playwright install chromium firefox webkit
