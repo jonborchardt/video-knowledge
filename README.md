@@ -57,8 +57,8 @@ npm run test:browser        # the browser suite; once: npx playwright install ch
 The repository is run by orch: each job works on its own branch and must pass the checks in `factory.json`
 (today `npm run check` and `npm run build`); it also runs the tests for what it changes and `npm run format:check`.
 `main` is protected on GitHub: the CI check `build` (`.github/workflows/pages.yml`) must pass on an up-to-date branch,
-and force-push and deletion are refused. There is no pull-request rule, but a direct push is refused unless that exact commit
-already carries a passing `build`, which in practice only a pull request produces; a change reaches `main` through a pull request.
+and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact commit
+already carries a passing `build`; a change reaches `main` through a pull request.
 
 ## One folder per topic, under topics/
 
