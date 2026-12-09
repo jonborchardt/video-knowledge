@@ -47,7 +47,7 @@ scripts/            backup.ps1, the standalone daily backup
 ```
 npm test                    # the unit tests (vitest, tests/ and src/modules/*/tests/)
 npx vitest run <file>       # one test file
-npm run test:browser        # the browser suite; once: npx playwright install chromium firefox webkit
+npm run test:browser        # the browser suite; once: npx playwright install --with-deps chromium firefox webkit
 ```
 
 `check`, `validate` and `quality` are in the Website commands below.
@@ -57,8 +57,8 @@ npm run test:browser        # the browser suite; once: npx playwright install ch
 The repository is run by orch: each job works on its own branch and must pass the checks in `factory.json`
 (today `npm run check` and `npm run build`); it also runs the tests for what it changes and `npm run format:check`.
 `main` is protected on GitHub: the CI check `build` (`.github/workflows/pages.yml`) must pass on an up-to-date branch,
-and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact commit
-already carries a passing `build`; a change reaches `main` through a pull request.
+and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact
+commit already carries a passing `build`; a change reaches `main` through a pull request.
 
 ## One folder per topic, under topics/
 
@@ -229,12 +229,12 @@ npm run script -- lock <topic> <story-id> --approved-by "<name>"   # release.jso
 ```
 
 A script is as long as its story needs, with no word target unless the story's review sets `targetDurationSeconds`
-(then a words budget and a blocking runtime check, `src/shared/duration.ts`), and says each thing once. It has five sections: `hook`,
-`setup`, `investigation` (each limitation beside the figure it limits), `answer` (once) and `takeaway` (what the viewer
-can do). A chained story's package lists its `questions`, and its script is `hook`, `question-1` ... `question-N` and
-`close`, each question section answering its own question once. The validator warns on pacing: `slow-start` (the
-evidence starts after the first minute), `number-dense` (ten or more figures inside eight sentences) and
-`repetition` (a sentence re-reading two or more figures the viewer already heard).
+(then a words budget and a blocking runtime check, `src/shared/duration.ts`), and says each thing once. It has five
+sections: `hook`, `setup`, `investigation` (each limitation beside the figure it limits), `answer` (once) and `takeaway`
+(what the viewer can do). A chained story's package lists its `questions`, and its script is `hook`, `question-1` ...
+`question-N` and `close`, each question section answering its own question once. The validator warns on pacing:
+`slow-start` (the evidence starts after the first minute), `number-dense` (ten or more figures inside eight sentences)
+and `repetition` (a sentence re-reading two or more figures the viewer already heard).
 
 The script is sentences with stable ids, each typed `factual`, `attributed`, `hypothetical`, `rhetorical` or
 `transitional`. A factual or attributed sentence carries one assertion per independent claim it makes, with the
@@ -249,8 +249,8 @@ which the output stays with its blockers listed. The storyboard references sente
 its own; it is machine-readable: per-sentence timing (absolute seconds from a numeral-aware spoken-word estimate at
 `generation.wordsPerMinute`, default 150, plus declared pauses), a closed set of chart types with numeric points
 (`value`, `unit`, `display`, `cite`), and an asset registry scenes reference by id, while `visual.description` stays
-guidance for a designer. Every chart point and on-screen figure must be in a cited passage. The dev server shows each script at
-`/<topic>/scripts/<slug>/`.
+guidance for a designer. Every chart point and on-screen figure must be in a cited passage. The dev server shows each
+script at `/<topic>/scripts/<slug>/`.
 
 Everything needed to inspect and re-validate a script is committed: the package records the sha of every cited
 document and a transcript window around every recorded source quote (`statements[].context`, the only place a
@@ -419,8 +419,8 @@ The board is a sortable, filterable table with one row per video (a chain is one
 and total claims; follow-ups get no row), its column naming whoever acts next: needs research, needs review, ready to
 produce, in production (a run is on it; the strip in the row shows the stage, red means it stopped and a person must
 act), article, draft review, your review (a private package is made), changes requested, uploaded, approved, shorts,
-scheduled, published and parked. The Now cell is live: who acts on the story at this moment (an agent with its role and model, a CLI, a person), for how
-long, the run's reported cost and the history's estimate when five like it exist.
+scheduled, published and parked. The Now cell is live: who acts on the story at this moment (an agent with its role and
+model, a CLI, a person), for how long, the run's reported cost and the history's estimate when five like it exist.
 
 The one hand-written input is `production.json` at the repo root, for planning decisions no artifact records:
 
@@ -443,9 +443,9 @@ licence and each composition's `cleared`), so a row can be `packaged` and still 
 
 Publishing adds things no production artifact records: who approved which build, what was uploaded where, what is
 scheduled, what is live, what failed. They live in `topics/<topic>/scripts/<slug>/publish.json`, one per video: per
-output (the YouTube video, each Short as `short:<slug>`, a re-release) an append-only event log and a person's metadata choices
-(tags, a better title, a hand-made thumbnail). `npm run publish -- <verb> <topic> <story-id>` writes the events; the
-`metadata` block may be hand-edited. Builds are named by the mp4 sha the QA checked, metadata by the sha of the
+output (the YouTube video, each Short as `short:<slug>`, a re-release) an append-only event log and a person's metadata
+choices (tags, a better title, a hand-made thumbnail). `npm run publish -- <verb> <topic> <story-id>` writes the events;
+the `metadata` block may be hand-edited. Builds are named by the mp4 sha the QA checked, metadata by the sha of the
 composed title, description, tags and thumbnail sha, so a thumbnail swap is an `updated` event, never a re-render.
 
 **The review page.** On the dev server, `/<topic>/review/<slug>` (or `/<topic>/review/<slug>/shorts/<short>` for a
@@ -478,10 +478,10 @@ The flow, as the board's next step walks it (every step is one `npm run publish 
 6. After any upload, push or go-live, `verify` checks what YouTube holds against the package (below).
 
 A Short is another output of the same ledger, `short:<slug>`, recorded by packaging (by hand:
-`add short:<slug> --kind youtube-short --from youtube --source <folder>`), then the same `upload`, `approve`, `go-live`. Shorts are made and approved before the full video launches, and
-they launch together: the video goes live first, its Shorts right after (`go-live` refuses a Short before its video). Its description links the full
-video once that is live (so its metadata is pushed once more); the related
-video is set in YouTube Studio (the API has no field for it).
+`add short:<slug> --kind youtube-short --from youtube --source <folder>`), then the same `upload`, `approve`, `go-live`.
+Shorts are made and approved before the full video launches, and they launch together: the video goes live first, its
+Shorts right after (`go-live` refuses a Short before its video). Its description links the full video once that is live
+(so its metadata is pushed once more); the related video is set in YouTube Studio (the API has no field for it).
 
 **The release loop (Milestone 2).** After `packaged`, `npm run run -- story` continues on its own: under
 `automation.json` `review.draft: person` or `shadow` it uploads the draft privately and emails you the link, the
@@ -515,26 +515,25 @@ tick (a fresh mail); a second expiry is yours (`request-expired`). By hand the s
 
 **After the decision (phase 3).** On your `OK` (or, for a scheduled or hand go-live, once the video is live and
 verified), the work plane runs the launch job (`npm run run -- launch <topic> <story-id>` by hand): `report -- seed`,
-`brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main` (refused by the protected `main`; see How changes land),
-each step recorded in `.automation/launch/<topic>--<slug>.json` so a crashed launch resumes at its step and never
-commits or pushes twice. The tick then probes the deploy once per pass (`npm run links -- live <topic> <story-id>`:
-the matter page answers 200 with the video's id and the path is frozen); for an `OK` it first runs any step the
-output still owes (a read-back after a paid link's push), then `publish go-live` under your name `via tick:<request>`
-and `verify`, and the Shorts follow in order on the next passes. Only once the video is verified and every uploaded
-Short is live does it post on X, when the institution has an account and
+`brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main`
+(refused by the protected `main`; see How changes land), each step recorded in `.automation/launch/<topic>--<slug>.json`
+so a crashed launch resumes at its step and never commits or pushes twice. The tick then probes the deploy once per pass
+(`npm run links -- live <topic> <story-id>`: the matter page answers 200 with the video's id and the path is frozen);
+for an `OK` it first runs any step the output still owes (a read-back after a paid link's push), then `publish go-live`
+under your name `via tick:<request>` and `verify`, and the Shorts follow in order on the next passes. Only once the
+video is verified and every uploaded Short is live does it post on X, when the institution has an account and
 `enabled.social` is on (`npm run social -- post`, the outcome read from the module's `social.json`, never from its
 output; "not configured" when the institution has no keys; a retryable failure tried on three ticks, then the story
-halts `step-failed`), and sends the launch mail: the public
-links, the X post, and the optional Studio steps YouTube keeps manual, each with the line that records it done:
-a Short's related video (`npm run publish -- updated <topic> <story-id>/shorts/<slug> --fields relatedVideo`), the
-end screen elements (`--fields endScreen`), the cards (`--fields cards`). A deploy not live after
-`launch.deployTimeoutMinutes` halts `deploy-timeout` once (the probes go on; the halt keeps its key and date, so it
-is mailed once). Nothing in the tick retries forever: a sync after the scheduled time, a verification read of the
-video or a live Short, or a Short's go-live that keeps failing is tried three times (`run/retries.json`), then the
-story halts `step-failed` for a person; a retryable halt of the release loop ends in `retries-spent` after the
-backoff array, which is a person's too. A release approval by mail is `OK` alone on the first line (punctuation
-allowed) or `OK at <when>`: an OK with anything after it (`OK, but hold off`, `OK if ...`, `OK?`) publishes nothing
-and gets one clarification.
+halts `step-failed`), and sends the launch mail: the public links, the X post, and the optional Studio steps YouTube
+keeps manual, each with the line that records it done: a Short's related video
+(`npm run publish -- updated <topic> <story-id>/shorts/<slug> --fields relatedVideo`), the end screen elements
+(`--fields endScreen`), the cards (`--fields cards`). A deploy not live after `launch.deployTimeoutMinutes` halts
+`deploy-timeout` once (the probes go on; the halt keeps its key and date, so it is mailed once). Nothing in the tick
+retries forever: a sync after the scheduled time, a verification read of the video or a live Short, or a Short's go-live
+that keeps failing is tried three times (`run/retries.json`), then the story halts `step-failed` for a person; a
+retryable halt of the release loop ends in `retries-spent` after the backoff array, which is a person's too. A release
+approval by mail is `OK` alone on the first line (punctuation allowed) or `OK at <when>`: an OK with anything after it
+(`OK, but hold off`, `OK if ...`, `OK?`) publishes nothing and gets one clarification.
 
 `show` prints the state, the composed upload metadata (with the `description:` to paste into Studio) and the event
 log. Every verb is idempotent (an event already
