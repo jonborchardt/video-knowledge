@@ -47,12 +47,10 @@ scripts/            backup.ps1, the standalone daily backup
 ```
 npm test                    # the unit tests (vitest, tests/ and src/modules/*/tests/)
 npx vitest run <file>       # one test file
-npm run check               # incremental typecheck (the mail core's too) and cached lint; in a fresh clone
-                            # run npx astro sync (or a build) first, for Astro's generated types
-npm run validate            # astro check, lint, format check, build, unit tests: what CI runs first
-npm run quality             # the web-quality gate for a site change
 npm run test:browser        # the browser suite; once: npx playwright install chromium firefox webkit
 ```
+
+`check`, `validate` and `quality` are in the Website commands below.
 
 ## How changes land
 
@@ -417,10 +415,10 @@ agent step is owed; "blocked" means the gate says so. Each row names the next co
 machine: the stage is the first artifact that is missing or not current.
 
 The board is a sortable, filterable table with one row per video (a chain is one row listing its follow-up questions
-and total claims; follow-ups get no row), its column naming whoever acts next: needs research, needs review, ready to produce, in production (a run is on
-it; the strip in the row shows the stage, red means it stopped and a person must act), article, draft review, your
-review (a private package is made), changes requested, uploaded, approved, shorts, scheduled, published and parked. The
-Now cell is live: who acts on the story at this moment (an agent with its role and model, a CLI, a person), for how
+and total claims; follow-ups get no row), its column naming whoever acts next: needs research, needs review, ready to
+produce, in production (a run is on it; the strip in the row shows the stage, red means it stopped and a person must
+act), article, draft review, your review (a private package is made), changes requested, uploaded, approved, shorts,
+scheduled, published and parked. The Now cell is live: who acts on the story at this moment (an agent with its role and model, a CLI, a person), for how
 long, the run's reported cost and the history's estimate when five like it exist.
 
 The one hand-written input is `production.json` at the repo root, for planning decisions no artifact records:
@@ -516,8 +514,7 @@ tick (a fresh mail); a second expiry is yours (`request-expired`). By hand the s
 
 **After the decision (phase 3).** On your `OK` (or, for a scheduled or hand go-live, once the video is live and
 verified), the work plane runs the launch job (`npm run run -- launch <topic> <story-id>` by hand): `report -- seed`,
-`brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main` (which the protected `main`, How changes land,
-now refuses: not yet reconciled),
+`brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main` (refused by the protected `main`; see How changes land),
 each step recorded in `.automation/launch/<topic>--<slug>.json` so a crashed launch resumes at its step and never
 commits or pushes twice. The tick then probes the deploy once per pass (`npm run links -- live <topic> <story-id>`:
 the matter page answers 200 with the video's id and the path is frozen); for an `OK` it first runs any step the
