@@ -17,6 +17,49 @@ The library lives in `../retire-sim/watcher`, which must be checked out next to 
 
 Node 22, `npm install`, and `pdftotext` (poppler) for step 5. The watcher checkout is only needed for the data scripts, not for building the site. Operating the finished system (credentials, flags, starting and stopping, costs, approval mail, diagnosing, the fixture, publishing, maintenance, cleaning up) is `docs/OPERATIONS.md`; every command is described in `docs/COMMANDS.md`.
 
+Secrets and machine settings go in a gitignored `.env` at the repo root, each needed only by the step that uses it:
+`AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (the release voice, Reproducing a video), `OPENAI_API_KEY` (the optional
+OpenAI voice, Video), `YOUTUBE_OAUTH_CREDENTIALS_PATH` (or `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`,
+`YOUTUBE_REFRESH_TOKEN`), `YOUTUBE_CHANNEL_ID` and the per-commission `_<KEY>` variants (YouTube),
+`APPROVAL_SECRET` (the release loop), `MAIL_SMTP_HOST`, `MAIL_IMAP_HOST`, `MAIL_USER`, `MAIL_PASSWORD` (Automation),
+and an institution's X keys with `X_<KEY>_HANDLE` (the fixture, `docs/OPERATIONS.md`). `WATCHER_DIR`, `VK_PYTHON`,
+`FFMPEG_DIR` and `STRUDEL_BENCH` are read from the environment where the sections below say.
+
+## Repository layout
+
+```
+src/modules/        one folder per capability (evidence, stories, script, video, publishing, ...): src/modules/README.md
+src/orchestration/  the production board and the runner (run/): src/orchestration/README.md
+src/shared/         helpers and types every capability may import (io.ts: ROOT, file helpers)
+src/admin/          the working pages, routed by the dev server only
+src/pages/          the public site (Astro); src/components, src/layouts, src/styles, src/tools beside it
+src/config/site.ts  site name, nav and commissions
+tests/              unit tests (tests/browser/: the browser suite); modules keep theirs in src/modules/<m>/tests/
+topics/             one folder per topic (below)
+proposals/          topic proposals (Topics: proposals and decisions)
+brand/              the brand charter and kits; music/ the soundtrack compositions
+docs/               OPERATIONS.md (the runbook) and COMMANDS.md (every command)
+scripts/            backup.ps1, the standalone daily backup
+```
+
+## Testing
+
+```
+npm test                    # the unit tests (vitest, tests/ and src/modules/*/tests/)
+npx vitest run <file>       # one test file
+npm run test:browser        # the browser suite; once: npx playwright install chromium firefox webkit
+```
+
+`check`, `validate` and `quality` are in the Website commands below.
+
+## How changes land
+
+The repository is run by orch: each job works on its own branch and must pass the checks in `factory.json`
+(today `npm run check` and `npm run build`); it also runs the tests for what it changes and `npm run format:check`.
+`main` is protected on GitHub: the CI check `build` (`.github/workflows/pages.yml`) must pass on an up-to-date branch,
+and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact commit
+already carries a passing `build`; a change reaches `main` through a pull request.
+
 ## One folder per topic, under topics/
 
 ```
@@ -34,7 +77,16 @@ topics/<topic>/
   story-review.json  optional, written by the review agent (src/modules/stories/briefs/stories.md); discover merges it
   scripts/<story slug>/  one generated script per story: evidence-package.json, script.json, script-review.json,
                validation.json, storyboard.json and the readable script.md, storyboard.md, review.md; commit them
+  applicability.json  written by `npm run record-sources`: each study verdict's direct/partial/contextual
+  public-record.json  written by `npm run report` and `npm run article -- correct`; the findings' revision history
+  maintenance.json  written by `npm run evidence -- scanned`: the last maintenance scan
+  data/        datasets a calculator reads (Refreshing a dataset)
+  moved.json   optional, written by a person: a renamed story's old id to its new one
+  scripts/<story slug>/ also: article.json, article-review.json and the derived article-validation.json, article.md,
+               article-release.json; cta.json; publish.json (the publishing ledger); release.json (the lock);
+               shorts.json, shorts-review.json and shorts/<slug>/; video/ (the media, below)
   work/        scratch for agent batches (gitignored)
+  history/     archived fixture runs (gitignored)
 ```
 
 ## Topics: proposals and decisions
@@ -73,7 +125,7 @@ The agent does the reading and judging; the scripts do the bookkeeping. Steps 3â
 5. **Studies.** Put papers in `topics/<topic>/sources/` and convert them (`pdftotext -layout x.pdf x.txt`). Give each agent `src/modules/evidence/briefs/sources.md`, a few documents and the claims list. Each writes `topics/<topic>/work/sv_G.json`. Then `npm run record-sources -- <topic> topics/<topic>/work/sv_*.json`. When you add claims or documents later, only the new pairs need checking: new claims against all documents, and new documents against all claims.
 6. **Changed minds.** If a speaker reverses an earlier position in a later source, run `npm run watcher -- supersede <old-id> <new-id> --store topics/<topic>/store`. The old source stays listed but stops counting.
 7. **Institution.** Claim the topic in `commissions` (`src/config/site.ts`): an existing institution, or a new one whose channel a person has created (never an invented handle); a similar subject can be a second topic under another institution. Then `npm run brand`.
-8. **Publish.** Optionally add `topics/<topic>/site.json` (copy `topics/ai-coding/site.json`: recap groups, bottom line, study display names). Then `npm run report && npm run validate`, check the page with `npm run dev`, and commit and push.
+8. **Publish.** Optionally add `topics/<topic>/site.json` (copy `topics/ai-coding/site.json`: recap groups, bottom line, study display names). Then `npm run report && npm run validate`, check the page with `npm run dev`, commit, and open a pull request (How changes land).
 
 ### How verdicts work
 
@@ -176,7 +228,8 @@ npm run script -- run <topic> <story-id>          # every stage whose inputs exi
 npm run script -- lock <topic> <story-id> --approved-by "<name>"   # release.json: the approved fingerprints (passed + ok only)
 ```
 
-A script is as long as its story needs, with no word target, and says each thing once. It has five sections: `hook`,
+A script is as long as its story needs, with no word target unless the story's review sets `targetDurationSeconds`
+(then a words budget and a blocking runtime check, `src/shared/duration.ts`), and says each thing once. It has five sections: `hook`,
 `setup`, `investigation` (each limitation beside the figure it limits), `answer` (once) and `takeaway` (what the viewer
 can do). A chained story's package lists its `questions`, and its script is `hook`, `question-1` ... `question-N` and
 `close`, each question section answering its own question once. The validator warns on pacing: `slow-start` (the
@@ -196,12 +249,20 @@ which the output stays with its blockers listed. The storyboard references sente
 its own; it is machine-readable: per-sentence timing (absolute seconds from a numeral-aware spoken-word estimate at
 `generation.wordsPerMinute`, default 150, plus declared pauses), a closed set of chart types with numeric points
 (`value`, `unit`, `display`, `cite`), and an asset registry scenes reference by id, while `visual.description` stays
-guidance for a designer. Every chart point and on-screen figure must be in a cited passage. The site shows each script at
+guidance for a designer. Every chart point and on-screen figure must be in a cited passage. The dev server shows each script at
 `/<topic>/scripts/<slug>/`.
 
 Everything needed to inspect and re-validate a script is committed: the package records the sha of every cited
 document and a transcript window around every recorded source quote (`statements[].context`, the only place a
 speaker attribution can be confirmed from), so `topics/<topic>/sources/*.txt` plus `topics/<topic>/scripts/<slug>/` is enough.
+
+Validation blocks when a cited document no longer matches its recorded sha (`stale-source`), and a review counts
+only for the package fingerprint it names; two documents marked `sameStudy` in `site.json` count as one. The
+gitignored transcripts are needed only to build a package for a new story; rebuilding an existing package without
+them keeps the persisted contexts and the same fingerprint. The reviewer may retire a deterministic warning with a
+`dispositions` entry (reason plus sentence fingerprint); it lapses when the sentence changes. `lock` records the
+approved script, package, validation and storyboard fingerprints in `release.json` (refused unless validation is
+`passed` and the storyboard `ok`); a later `validate` or `storyboard` run that drifts from them warns `release-stale`.
 
 ## Video
 
@@ -239,13 +300,6 @@ chunks, frames, contact sheet and mp4 are ignored. The production board (`/admin
 render of every storyboard scene that passes QA against the locked fingerprints is `rendered`, with a soundtrack
 mixed in it is `scored`, with a current review package `packaged`; anything less is `video`. QA is integrity and
 consistency only; a person reviews the contact sheet and the video before any publication decision.
-Validation blocks when a cited document no longer matches its recorded sha (`stale-source`), and a review counts
-only for the package fingerprint it names; two documents marked `sameStudy` in `site.json` count as one. The
-gitignored transcripts are needed only to build a package for a new story; rebuilding an existing package without
-them keeps the persisted contexts and the same fingerprint. The reviewer may retire a deterministic warning with a
-`dispositions` entry (reason plus sentence fingerprint); it lapses when the sentence changes. `lock` records the
-approved script, package, validation and storyboard fingerprints in `release.json` (refused unless validation is
-`passed` and the storyboard `ok`); a later `validate` or `storyboard` run that drifts from them warns `release-stale`.
 
 ### Soundtrack
 
@@ -361,11 +415,11 @@ candidates reviewed), each story's readiness, and for each `topics/<topic>/scrip
 agent step is owed; "blocked" means the gate says so. Each row names the next command or brief. There is no state
 machine: the stage is the first artifact that is missing or not current.
 
-The board has one card per video (a chain is one card listing its follow-up questions and total claims; follow-ups get
-no card), in a column for whoever acts next: needs research, needs review, ready to produce, in production (a run is on
-it; the strip on the card shows the stage, red means it stopped and a person must act), article, draft review, your
-review (a private package is made), changes requested, uploaded, approved, shorts, scheduled, published and parked. The
-Now cell is live: who acts on the story at this moment (an agent with its role and model, a CLI, a person), for how
+The board is a sortable, filterable table with one row per video (a chain is one row listing its follow-up questions
+and total claims; follow-ups get no row), its column naming whoever acts next: needs research, needs review, ready to
+produce, in production (a run is on it; the strip in the row shows the stage, red means it stopped and a person must
+act), article, draft review, your review (a private package is made), changes requested, uploaded, approved, shorts,
+scheduled, published and parked. The Now cell is live: who acts on the story at this moment (an agent with its role and model, a CLI, a person), for how
 long, the run's reported cost and the history's estimate when five like it exist.
 
 The one hand-written input is `production.json` at the repo root, for planning decisions no artifact records:
@@ -383,13 +437,13 @@ The one hand-written input is `production.json` at the repo root, for planning d
 `decision` is `queued` (produce this next) or `parked` (with the reason). Keys must name a story in that topic's
 `stories.json`; the build fails otherwise. The board keeps three things apart: technical readiness (the stage, from the
 artifacts), publishing state (from `publish.json`, below) and licensing clearance (from the build report: the voice's
-licence and each composition's `cleared`), so a card can be `packaged` and still say "public release blocked".
+licence and each composition's `cleared`), so a row can be `packaged` and still say "public release blocked".
 
 ## Publishing
 
 Publishing adds things no production artifact records: who approved which build, what was uploaded where, what is
 scheduled, what is live, what failed. They live in `topics/<topic>/scripts/<slug>/publish.json`, one per video: per
-output (the YouTube video, later a short, a blog post, a page) an append-only event log and a person's metadata choices
+output (the YouTube video, each Short as `short:<slug>`, a re-release) an append-only event log and a person's metadata choices
 (tags, a better title, a hand-made thumbnail). `npm run publish -- <verb> <topic> <story-id>` writes the events; the
 `metadata` block may be hand-edited. Builds are named by the mp4 sha the QA checked, metadata by the sha of the
 composed title, description, tags and thumbnail sha, so a thumbnail swap is an `updated` event, never a re-render.
@@ -401,7 +455,7 @@ and does every step below from buttons: approve (every checklist item ticked, a 
 note per line, `[m:ss sc20 s31]` places it; "Note at current time" stamps the player's position), accept a draft
 (`video final`), upload privately, push, sync, verify, go live now or at a time (a confirmation box). Each form carries the
 build it judged and is refused if a newer build was packaged since. Long verbs run the CLI in the background; the page
-shows the job and its log. A change request (`request-changes`) moves the card to "changes requested" and its
+shows the job and its log. A change request (`request-changes`) moves the row to "changes requested" and its
 send-back prompt carries the notes; an approval binds the build **and** the title, so a new render or a changed title
 asks again. No automated run approves or goes live.
 
@@ -423,8 +477,8 @@ The flow, as the board's next step walks it (every step is one `npm run publish 
    again: a re-release is a new output, `add <id> --kind youtube-video`.
 6. After any upload, push or go-live, `verify` checks what YouTube holds against the package (below).
 
-A Short is another output of the same ledger: `add short-1 --kind youtube-short --from youtube --source <file>`,
-then the same `upload`, `approve`, `go-live`. Shorts are made and approved before the full video launches, and
+A Short is another output of the same ledger, `short:<slug>`, recorded by packaging (by hand:
+`add short:<slug> --kind youtube-short --from youtube --source <folder>`), then the same `upload`, `approve`, `go-live`. Shorts are made and approved before the full video launches, and
 they launch together: the video goes live first, its Shorts right after (`go-live` refuses a Short before its video). Its description links the full
 video once that is live (so its metadata is pushed once more); the related
 video is set in YouTube Studio (the API has no field for it).
@@ -461,7 +515,7 @@ tick (a fresh mail); a second expiry is yours (`request-expired`). By hand the s
 
 **After the decision (phase 3).** On your `OK` (or, for a scheduled or hand go-live, once the video is live and
 verified), the work plane runs the launch job (`npm run run -- launch <topic> <story-id>` by hand): `report -- seed`,
-`brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main`,
+`brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main` (refused by the protected `main`; see How changes land),
 each step recorded in `.automation/launch/<topic>--<slug>.json` so a crashed launch resumes at its step and never
 commits or pushes twice. The tick then probes the deploy once per pass (`npm run links -- live <topic> <story-id>`:
 the matter page answers 200 with the video's id and the path is frozen); for an `OK` it first runs any step the
@@ -620,7 +674,8 @@ imports before any child loads them; a child gets only the secrets its verb need
 video verb gets any: `final` narrates through `npm run tts-azure`, a worker per sentence that loads `.env` itself and
 imports no renderer code). Every attempt is journaled under the story's gitignored `run/`; one run
 per story (a live run makes a second exit 3); a crash resumes with the same command, from whatever the board says.
-Caps and budgets come from `automation.json` (every feature off; the runner itself needs no flag). It ends `done`
+Caps and budgets come from `automation.json` (`enabled.tick` and `enabled.work` on, every other feature off; the runner
+itself needs no flag). It ends `done`
 (exit 0, committed after `npm run validate` as `/produce` would, never pushed) or halted (exit 1, `HALT <kind>: <why>`
 and `UNBLOCK: <the one command, reply or edit that clears it>`). The containment is protection, not isolation: it
 detects and reverts unauthorised writes and keeps secrets out of processes that load agent code; it does not stop
@@ -802,13 +857,13 @@ npm run report     # refresh topics/<topic>/report.json from the stores (needs t
 npm run stories -- discover <topic>   # refresh topics/<topic>/stories.json from the report and store
 npm run dev        # live preview at http://localhost:4321/ (DEPLOY_TARGET=pages for the /video-knowledge/ mirror)
 npm run build      # build dist/
-npm run check      # incremental tsc --noEmit + cached eslint: the per-task check while iterating (.cache/, gitignored)
+npm run check      # incremental tsc --noEmit, the mail core's typecheck, cached eslint: the per-task check while iterating (.cache/, gitignored)
 npm run validate   # typecheck + lint + format check + build + tests (what CI runs): once on a phase's final candidate
 npm run format     # prettier --write
 npm run quality    # web-quality gate for site changes (build, static checks, browser suite); -- --audit for the full audit
 ```
 
-Pushing to `main` runs `.github/workflows/pages.yml`: `npm ci`, `npm run validate`, `npm audit` of shipped dependencies, the browser suite in Chromium, Firefox and WebKit, then deploy `dist/`. What each check enforces and what still needs a person: `.claude/skills/web-quality/reference/enforcement-matrix.md`.
+`.github/workflows/pages.yml` runs on a pull request to `main`, a push to `main` and by hand: `npm ci`, `npm run validate`, `npm audit` of shipped dependencies, the browser suite in Chromium, Firefox and WebKit, both against the `DEPLOY_TARGET=pages` build (the job `build`, the check `main` requires), then, except for a pull request, deploy `dist/`. What each check enforces and what still needs a person: `.claude/skills/web-quality/reference/enforcement-matrix.md`.
 
 Rehearsing a go-live: the public build shows only stories with a live video, so the live-only templates and tests meet real content only at the first go-live. `npm run rehearse -- <topic> <story-id> [--keep]` copies the working tree (tracked and untracked files, not gitignored ones) into a temp folder outside the repo, junctions `node_modules`, writes a fixture `published` event (video id `REHEARSAL00`) into the copy's `publish.json`, and runs the go-live sequence there (`report -- seed`, `brand`, `build`, `links -- freeze`, `quality -- --no-build` with every page checked). The real checkout is never written. It prints `RESULT: PASSED` or `RESULT: FAILED (<step>)` and refuses (exit 2) a follow-up, a story already live or one not packaged. `DEPLOY_TARGET=pages` rehearses the mirror; `--keep` leaves the copy to preview (`npm run preview` in it).
 
