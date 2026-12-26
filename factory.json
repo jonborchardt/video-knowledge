@@ -1,5 +1,6 @@
 {
   "verification": {
+    "authority": "ci",
     "commands": [
       {
         "id": "check",
@@ -7,10 +8,23 @@
         "args": ["run", "check"]
       },
       {
+        "id": "format",
+        "command": "npm",
+        "args": ["run", "format:check"]
+      },
+      {
         "id": "build",
         "command": "npm",
         "args": ["run", "build"]
       }
-    ]
+    ],
+    "regression": {
+      "command": "npx",
+      "args": ["vitest", "run", "--project", "unit"]
+    }
+  },
+  "humanReview": {
+    "command": "node",
+    "args": ["scripts/needs-human.mjs"]
   }
 }
