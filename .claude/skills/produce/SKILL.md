@@ -69,7 +69,10 @@ Repeat, at most 60 times:
 
 The board's halt kinds and what each asks for are the runner's (`src/orchestration/production.ts` `HALT_KINDS`, the
 Objects tab's vocabulary on `/admin`): follow the steps the board names for each; `needs-graphics` is one fresh
-`graphics.md` agent per listed scene, `graphics-review` a fresh `visual-review.md` agent that built none of them,
+`graphics.md` agent per listed scene, `graphics-review` a fresh `visual-review.md` agent that built none of them (when the graphics agents wrote under
+`src/`, first give `src/modules/video/briefs/component-review.md` and the files they wrote to a fresh agent with no
+Edit tool: `CHANGES` is one more graphics revision for that scene with its findings, `STOP` is a Stop that leaves the
+files for a person and renders nothing),
 `render-check` and `qa-failed` a fresh `video-fix.md` agent then the command, `needs-evidence` a fresh
 `src/modules/evidence/briefs/evidence.md` agent (if it records nothing for a gap, Stop), the article's `review-pending`
 after its text review is `npm run article -- frames` then a fresh `page-review.md` agent that wrote none of the text
@@ -93,6 +96,13 @@ command and grep for `exited=`). The run never ends its turn while a step is run
 sentence because evidence is missing when evidence could be gathered, never pass `--replace-cited` or `--force` to
 get unstuck, never publish, post, push or hold a secret, never write under `src/` except where the graphics brief
 says, and never run while a runner's lock on the story is alive.
+
+**A defect in the code.** When a step fails because of this repository's code, not the story (a validator or renderer
+bug, a halt the code caused, a flaky test), do not patch `src/` to get past it. If `orch` is on PATH, file it from the
+repo root: `orch ticket add "<title>" --type bug --area <area> --body-file <file>`, the body a `## What` with what you
+saw and one real example (the command, the halt's why, the last lines of the log, no secret), the change you propose
+and why. Name the ticket in the run report and go on by the board: Stop if the defect blocks the story. Never file a
+ticket for a content decision, an evidence gap or a reviewer's finding.
 
 ## Notes pass (send-back)
 
