@@ -68,7 +68,7 @@ const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_ADMIN
 /** The key families `secretsOf` (notify.ts) redacts; read here because notify.ts imports the runner, which imports
  *  this file. */
 const REDACTED_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
-export const STDERR_TAIL = 4000;
+const STDERR_TAIL = 4000;
 
 /** The claude argv, pure: print mode, JSON result, the role's model and effort, the budget, dontAsk with the role's
  *  Edit rules and fixed verbs allowed and the machinery denied, project settings only. Never acceptEdits, never
@@ -198,7 +198,7 @@ export async function runAgent(
   const spawn = deps.spawn ?? nodeSpawn;
   const t0 = Date.now();
   const parentEnv = deps.env ?? process.env;
-  const secrets = Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) && v ? [v] : []));
+  const secrets = Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) ? [v] : []));
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
