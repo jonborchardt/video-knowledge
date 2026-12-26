@@ -3,6 +3,7 @@
 // the validators decide what happened. Spec §4.3 and §4.6.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import type { AgentRole, Automation } from '../../shared/automation';
+import { redact } from '../../shared/redact';
 import { killTree } from './proc';
 import { deniedFor, grantFor, type RoleGrant, type Subject } from './roles';
 
@@ -52,6 +53,9 @@ export interface AgentResult extends AgentUsage {
    *  overshoot), so a reported cost above it is `overCap` and recorded, never clipped. */
   budgetUsd: number;
   overCap: boolean;
+  /** The end of what the CLI wrote on stderr: the whole of it redacted, then its last `STDERR_TAIL` characters
+   *  (empty when there was none). Free text for the cause classifier (agent-cause.ts), never recorded. */
+  stderrTail: string;
 }
 
 export const UNATTENDED =
@@ -61,6 +65,10 @@ export const UNATTENDED =
   'reviewer, you may fail the work for substance, not only for form, and you must say why in terms a person can check.';
 
 const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_ADMIN)/;
+/** The key families `secretsOf` (notify.ts) redacts; read here because notify.ts imports the runner, which imports
+ *  this file. */
+const REDACTED_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
+export const STDERR_TAIL = 4000;
 
 /** The claude argv, pure: print mode, JSON result, the role's model and effort, the budget, dontAsk with the role's
  *  Edit rules and fixed verbs allowed and the machinery denied, project settings only. Never acceptEdits, never
@@ -189,6 +197,8 @@ export async function runAgent(
   const [cmd, ...pre] = a.agents.command.split(' ').filter(Boolean);
   const spawn = deps.spawn ?? nodeSpawn;
   const t0 = Date.now();
+  const parentEnv = deps.env ?? process.env;
+  const secrets = Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) && v ? [v] : []));
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -196,7 +206,7 @@ export async function runAgent(
     let settled = false;
     const child: ChildProcess = spawn(cmd, [...pre, ...agentArgs(a, r, g)], {
       cwd: r.cwd,
-      env: agentEnv(deps.env ?? process.env, g),
+      env: agentEnv(parentEnv, g),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       detached: process.platform !== 'win32',
@@ -227,6 +237,7 @@ export async function runAgent(
         modelRequested: a.agents.models[r.role],
         budgetUsd: r.budgetUsd,
         overCap: costUsd > r.budgetUsd,
+        stderrTail: redact(stderr, secrets).slice(-STDERR_TAIL),
       };
       if (timedOut) return resolve({ ...base, ok: false, error: 'timeout' });
       if (spawnError) return resolve({ ...base, ok: false, error: spawnError });
