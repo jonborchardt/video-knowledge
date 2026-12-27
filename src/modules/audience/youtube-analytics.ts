@@ -4,7 +4,7 @@
 // every other key as it was: the uploader's token and scope are never read or changed here, and this token cannot
 // upload. No environment variable carries it. `analyticsClient` answers the pull from the YouTube Analytics API v2
 // (`reports.query`). Plain fetch, injectable for tests.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { commissionKey, commissionOf } from '../../config/site';
@@ -69,6 +69,7 @@ async function tokenRequest(body: Record<string, string>, fetchFn: typeof fetch)
 function saveToken(store: string, token: string): void {
   const kept = JSON.parse(readFileSync(store, 'utf8')) as Record<string, unknown>;
   writeFileSync(store, JSON.stringify({ ...kept, [TOKEN_KEY]: token }, null, 1) + '\n', { mode: 0o600 });
+  chmodSync(store, 0o600); // `mode` above applies only when the file is created, and this file already exists
 }
 
 /** The one-time consent for the analytics scope; `open` receives the consent URL. Resolves with the file written. */
