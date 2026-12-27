@@ -21,7 +21,7 @@ import {
   runTopic,
   topicRunFolder,
 } from '../../src/orchestration/run/topic-runner';
-import { topicNext } from '../../src/orchestration/research';
+import { type TopicNext, topicNext } from '../../src/orchestration/research';
 import { topicJobs } from '../../src/orchestration/run/work';
 import { cliRoot } from '../production-helpers';
 
@@ -548,4 +548,64 @@ describe('the finish commit stages what the run owns (M3 1.4: operation ownershi
     expect(touched.some((p) => p.startsWith(`topics/${T}/store/`))).toBe(true);
     expect(c.git('status', '--porcelain').trim()).toBe('');
   }, 240_000);
+});
+
+describe('the stories review outcome on the journal (ticket 0714)', () => {
+  const STORIES = 'src/modules/stories/briefs/stories.md';
+  const next = (o: Partial<TopicNext>): TopicNext => ({
+    topic: T,
+    stage: 'review',
+    next: '',
+    steps: [],
+    halt: null,
+    done: false,
+    ...o,
+  });
+  const review = next({
+    next: `agent: ${STORIES}`,
+    steps: [{ kind: 'prompt', text: `Read ${STORIES} and follow it.` }],
+  });
+  const discover = next({
+    next: `npm run stories -- discover ${T}`,
+    steps: [{ kind: 'run', text: `npm run stories -- discover ${T}` }],
+  });
+  const outcomeAfter = async (...later: TopicNext[]) => {
+    const root = mkdtempSync(join(tmpdir(), 'vk-topic-review-'));
+    roots.push(root);
+    writeFileSync(join(root, 'package.json'), '{"name":"video-knowledge"}');
+    const answers = [review, discover, ...later];
+    let i = 0;
+    await runTopic(T, a, {
+      root,
+      git: 'none',
+      validate: () => ({ ok: true, output: '' }),
+      hooks: { snapshot: () => {}, guard: () => ({ ok: true, why: '', kept: [] }) },
+      ask: () => answers[Math.min(i++, answers.length - 1)],
+      exec: async (_a, s) => ({
+        kind: s.kind,
+        ok: true,
+        exit: 0,
+        ms: 1,
+        costUsd: 0,
+        sessionId: null,
+        error: null,
+        log: '',
+      }),
+    });
+    const j = readJournal(topicRunFolder(T, root));
+    expect(j.filter((e) => e.review).every((e) => /stories\.md/.test(e.step))).toBe(true);
+    return j.find((e) => /stories\.md/.test(e.step))?.review;
+  };
+  it('a check-only answer, then done: passed, and no sameModel (no writer role)', async () => {
+    expect(await outcomeAfter(next({ stage: 'ready', done: true }))).toEqual({
+      brief: 'stories.md',
+      outcome: 'passed',
+    });
+  });
+  it('the review step again, or a park: unknown', async () => {
+    expect((await outcomeAfter(review, next({ stage: 'ready', done: true })))?.outcome).toBe('unknown');
+    expect((await outcomeAfter(next({ park: { why: 'kept no story' } }), next({ done: true })))?.outcome).toBe(
+      'unknown',
+    );
+  });
 });
