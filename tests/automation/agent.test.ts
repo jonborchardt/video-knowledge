@@ -191,6 +191,43 @@ describe('runAgent (with the fake claude)', () => {
     expect(r.modelRequested).toBe('opus');
     expect(r.error).toBeTruthy();
   });
+  it('the stderr tail is on a successful result and on an error result, empty when there was none', async () => {
+    const s = scenario('stderr', [
+      { match: 'write', actions: [], cost: 0, log: 'a warning' },
+      { match: 'fail', actions: [], cost: 0, error: true, log: 'API Error: 429' },
+      { match: 'quiet', actions: [], cost: 0 },
+    ]);
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: s };
+    const ok = await runAgent(fake, req(), { env });
+    expect(ok.ok).toBe(true);
+    expect(ok.stderrTail).toBe('a warning\n');
+    const bad = await runAgent(fake, req({ prompt: 'fail' }), { env });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toBe('error_during_execution');
+    expect(bad.stderrTail).toBe('API Error: 429\n');
+    expect((await runAgent(fake, req({ prompt: 'quiet' }), { env })).stderrTail).toBe('');
+    const broken = { ...fake, agents: { ...fake.agents, command: join(tmp, 'no-such-claude') } };
+    expect((await runAgent(broken, req(), { env: { ...process.env } })).stderrTail).toBe('');
+  });
+  it('the stderr tail is the last 4,000 characters, cut after the secrets are redacted', async () => {
+    const secret = 'hunter2-SECRET-value';
+    const long = 'a'.repeat(3000) + 'b'.repeat(4999); // 8,000 with the newline
+    // unredacted, the cut would fall inside the secret and keep its last ten characters
+    const straddle = 'a'.repeat(100) + secret + 'b'.repeat(3989);
+    const s = scenario('stderr-long', [
+      { match: 'write', actions: [], cost: 0, log: long },
+      { match: 'secret', actions: [], cost: 0, log: `key ${secret} seen` },
+      { match: 'straddle', actions: [], cost: 0, log: straddle },
+    ]);
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: s, MAIL_PASS: secret };
+    expect((await runAgent(fake, req(), { env })).stderrTail).toBe((long + '\n').slice(-4000));
+    expect((await runAgent(fake, req({ prompt: 'secret' }), { env })).stderrTail).toBe('key [redacted] seen\n');
+    const cut = (await runAgent(fake, req({ prompt: 'straddle' }), { env })).stderrTail;
+    expect((straddle + '\n').slice(-4000)).toContain('CRET-value');
+    expect(cut).toHaveLength(4000);
+    expect(cut.startsWith('[redacted]b')).toBe(true);
+    expect(cut).not.toMatch(/hunter|SECRET|value/);
+  });
   it('an action writes a file relative to cwd and a resume keeps the id', async () => {
     const s = scenario('write', [{ match: 'write', actions: [{ write: 'out.txt', text: 'hi' }], cost: 0.1 }]);
     const r = await runAgent(fake, req({ resume: 'fake-keep' }), { env: { ...process.env, FAKE_CLAUDE_SCENARIO: s } });
