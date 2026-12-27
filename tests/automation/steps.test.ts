@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadAutomation } from '../../src/shared/automation';
 import { alive } from '../../src/orchestration/run/proc';
+import { ENV_BASE } from '../../src/orchestration/run/agent';
 import { envFor, execStep, parseRun, roleOf, timeoutFor, validatorFor } from '../../src/orchestration/run/steps';
 import { type AttemptRecord, readAttempts } from '../../src/orchestration/run/journal';
 
@@ -111,6 +112,49 @@ describe('envFor (one key family per verb, nothing for the rest)', () => {
     expect(envFor('social', ['post'], env).X_A_API_KEY).toBe('x');
     expect(envFor('social', ['post'], env).YOUTUBE_OAUTH_CREDENTIALS_PATH).toBeUndefined();
     expect(envFor('video', ['final', 't', 's'], env).YOUTUBE_OAUTH_CREDENTIALS_PATH).toBeUndefined();
+  });
+  // the families as they stand in steps.ts: a change there must change this table too
+  const FAMILIES: Record<string, RegExp | undefined> = {
+    publish: /^(YOUTUBE_|APPROVAL_)/,
+    social: /^X_/,
+    topics: /^APPROVAL_/,
+    article: /^APPROVAL_/,
+    mail: /^MAIL_/,
+    video: undefined,
+    validate: undefined,
+  };
+  const mixed = {
+    ...env,
+    Path: 'C:\\bin',
+    SystemRoot: 'C:\\Windows',
+    WATCHER_DIR: '../w',
+    CLOUDFLARE_API_TOKEN: 'c',
+    GH_TOKEN: 'g',
+    ACME_SIGNING_SECRET: 'a',
+    OPENAI_API_KEY: 'o',
+    ANTHROPIC_API_KEY: 'k',
+    VK_AGENT: '1',
+    VK_WRITABLE: 'x',
+    VK_SHELL: 'y',
+    NODE_OPTIONS: '--import x',
+    TSX_TSCONFIG_PATH: 'tsconfig.json',
+  };
+  it("is an allow-list for every verb: the base names, the verb's family and VK_NO_DOTENV, nothing else", () => {
+    const base = new Set(ENV_BASE.map((k) => k.toUpperCase()));
+    for (const [cli, family] of Object.entries(FAMILIES)) {
+      const e = envFor(cli, [], mixed);
+      const expected = Object.keys(mixed).filter((k) => base.has(k.toUpperCase()) || family?.test(k));
+      expect(Object.keys(e).sort(), cli).toEqual([...expected, 'VK_NO_DOTENV'].sort());
+      for (const k of ['CLOUDFLARE_API_TOKEN', 'GH_TOKEN', 'ACME_SIGNING_SECRET'])
+        expect(k in e, `${cli} ${k}`).toBe(false);
+      for (const k of ['VK_AGENT', 'VK_WRITABLE', 'VK_SHELL', 'NODE_OPTIONS', 'TSX_TSCONFIG_PATH'])
+        expect(k in e, `${cli} ${k}`).toBe(false);
+    }
+  });
+  it('a Windows-cased name passes under the casing it came with', () => {
+    const e = envFor('video', ['check'], mixed);
+    expect(e.Path).toBe('C:\\bin');
+    expect(e.SystemRoot).toBe('C:\\Windows');
   });
 });
 

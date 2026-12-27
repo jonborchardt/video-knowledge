@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadAutomation } from '../../src/shared/automation';
-import { agentArgs, agentEnv, parseResult, runAgent, UNATTENDED, usageOf } from '../../src/orchestration/run/agent';
+import {
+  agentArgs,
+  agentEnv,
+  ENV_BASE,
+  parseResult,
+  runAgent,
+  UNATTENDED,
+  usageOf,
+} from '../../src/orchestration/run/agent';
 import { CONTENT_ROLES, grantFor } from '../../src/orchestration/run/roles';
 
 const tmp = mkdtempSync(join(tmpdir(), 'vk-agent-'));
@@ -95,6 +103,41 @@ describe('agentEnv', () => {
     expect(agentEnv({ OPENAI_API_KEY: 'o' }, grantFor('writer', subject)).OPENAI_API_KEY).toBeUndefined();
     expect(env.VK_WRITABLE).toContain('script.json');
     expect(env.VK_SHELL).toBe('');
+  });
+  it('is an allow-list: exactly the named variables and the five it sets, so an unknown secret is absent', () => {
+    const env = agentEnv(
+      {
+        PATH: '/bin',
+        HOME: '/home/u',
+        WATCHER_DIR: '../w',
+        CLOUDFLARE_API_TOKEN: 'c',
+        GH_TOKEN: 'g',
+        ACME_SIGNING_SECRET: 'a',
+        ANTHROPIC_API_KEY: 'k',
+        MAIL_USER: 'm',
+        NODE_OPTIONS: '--import x',
+        VK_UNKNOWN: '1',
+      },
+      grantFor('writer', subject),
+    );
+    expect(Object.keys(env).sort()).toEqual(
+      ['PATH', 'HOME', 'WATCHER_DIR', 'CI', 'VK_AGENT', 'VK_NO_DOTENV', 'VK_WRITABLE', 'VK_SHELL'].sort(),
+    );
+    for (const k of ['CLOUDFLARE_API_TOKEN', 'GH_TOKEN', 'ACME_SIGNING_SECRET']) expect(k in env).toBe(false);
+  });
+  it('a Windows-cased name passes under the casing it came with', () => {
+    const env = agentEnv({ Path: 'C:\\bin', SystemRoot: 'C:\\Windows', gh_token: 'g' }, grantFor('writer', subject));
+    expect(env.Path).toBe('C:\\bin');
+    expect(env.SystemRoot).toBe('C:\\Windows');
+    expect('PATH' in env).toBe(false);
+    expect('gh_token' in env).toBe(false);
+  });
+  it('the list holds exact names only: no pattern, no credential family, no duplicate', () => {
+    for (const k of ENV_BASE) {
+      expect(k).toMatch(/^[A-Za-z_][A-Za-z0-9_()]*$/);
+      expect(k).not.toMatch(/^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)|KEY|TOKEN|SECRET|PASSWORD/i);
+    }
+    expect(new Set(ENV_BASE.map((k) => k.toUpperCase())).size).toBe(ENV_BASE.length);
   });
 });
 
