@@ -17,7 +17,6 @@ import {
   guardWhy,
 } from './guard';
 import {
-  annotateJournal,
   appendJournal,
   nextLine,
   clearHalt,
@@ -47,14 +46,7 @@ import { sendDraftRequest, sendReleaseRequest } from './requests';
 import type { Mailer } from './mailer';
 import { type ReviewNote, currentBuild, loadLedger, mainOutput, noteLine, openOutput } from '../../modules/publishing';
 import { parseNoteLine } from './replies';
-import {
-  PERSON_HALTS,
-  type ReviewOutcome,
-  classifyReview,
-  draftOutcome,
-  reviewBriefOf,
-  reviewRecord,
-} from './review-outcome';
+import { PERSON_HALTS, classifyReview, annotateReview, draftOutcome, reviewBriefOf } from './review-outcome';
 
 export interface RunHooks {
   snapshot?: () => void;
@@ -309,21 +301,18 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
   /** Review lines waiting for the board's next answer that is not only checks (ticket 0714), and the draft reviews
    *  the release loop ran, read from their output's ledger when the loop returns. In memory only. */
   let pendingReviews: { line: number; brief: string }[] = [];
-  let pendingDrafts: { line: number; storyId: string }[] = [];
-  const annotate = (line: number, brief: string, outcome: ReviewOutcome) =>
-    annotateJournal(dir, line, reviewRecord(brief, outcome, a));
+  let pendingDrafts: { line: number; storyId: string; since: string }[] = [];
   const flushReviews = () => {
-    for (const p of pendingReviews) annotate(p.line, p.brief, 'unknown');
+    for (const p of pendingReviews) annotateReview(dir, p.line, p.brief, 'unknown', a);
     pendingReviews = [];
   };
   const settleDrafts = () => {
-    const entries = readJournal(dir);
     for (const p of pendingDrafts) {
       const short = shortOf(p.storyId);
       const ledger = loadLedger(topic, short?.parent ?? p.storyId, root);
       const id = short ? `short:${short.slug}` : ledger && mainOutput(ledger);
       const events = (id && ledger?.outputs[id]?.events) || [];
-      annotate(p.line, 'draft-review.md', draftOutcome(events, entries[p.line - 1]?.at ?? ''));
+      annotateReview(dir, p.line, 'draft-review.md', draftOutcome(events, p.since), a);
     }
     pendingDrafts = [];
   };
@@ -463,6 +452,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       ctx.budgetUsd = perAgent;
       ctx.attempts = { dir, line: nextLine(dir), runId }; // the journal line below is the next one
     }
+    const since = stamp(); // before the step: a draft decision recorded during it or after it counts
     const out = await exec(a, step, ctx);
     setChild(dir, lock, null);
     cost += out.costUsd;
@@ -478,8 +468,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     // a draft review is read from its output's ledger when the loop returns; a Shorts review has no answer after it
     const brief = reviewBriefOf(step);
     if (brief === 'draft-review.md')
-      pendingDrafts.push({ line, storyId: /^Story: (\S+)$/m.exec(step.text)?.[1] ?? storyId });
-    else if (brief) annotate(line, brief, 'unknown');
+      pendingDrafts.push({ line, storyId: /^Story: (\S+)$/m.exec(step.text)?.[1] ?? storyId, since });
+    else if (brief) annotateReview(dir, line, brief, 'unknown', a);
     if (out.guardFailed)
       return halt(
         'unexpected-edit',
@@ -603,7 +593,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       // a pending review is decided by the first answer that is not only checks
       pendingReviews = pendingReviews.filter((p) => {
         const outcome = classifyReview(p.brief, n);
-        if (outcome) annotate(p.line, p.brief, outcome);
+        if (outcome) annotateReview(dir, p.line, p.brief, outcome, a);
         return !outcome;
       });
       if (n.done || (o.until && n.stage === o.until)) {

@@ -31,7 +31,6 @@ import {
   TOPIC_RUN_DIR,
   appendJournal,
   nextLine,
-  annotateJournal,
   clearHalt,
   readJournal,
   topicRunDir,
@@ -54,7 +53,7 @@ import {
   roleOf,
   validatorFor,
 } from './steps';
-import { type ReviewOutcome, classifyReview, reviewBriefOf, reviewRecord } from './review-outcome';
+import { annotateReview, classifyReview, reviewBriefOf } from './review-outcome';
 
 export interface TopicRunOptions {
   root?: string;
@@ -236,10 +235,8 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
   const approver = `automated: topic run ${runId}`;
   /** The stories review's lines, waiting for the first answer that is not only checks (ticket 0714). */
   let pendingReviews: { line: number; brief: string }[] = [];
-  const annotate = (p: { line: number; brief: string }, outcome: ReviewOutcome) =>
-    annotateJournal(dir, p.line, reviewRecord(p.brief, outcome, a));
   const flushReviews = () => {
-    for (const p of pendingReviews) annotate(p, 'unknown');
+    for (const p of pendingReviews) annotateReview(dir, p.line, p.brief, 'unknown', a);
     pendingReviews = [];
   };
 
@@ -470,7 +467,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
       // a pending review is decided by the first answer that is not only checks; any topic halt is a person's
       pendingReviews = pendingReviews.filter((p) => {
         const outcome = classifyReview(p.brief, n, () => true);
-        if (outcome) annotate(p, outcome);
+        if (outcome) annotateReview(dir, p.line, p.brief, outcome, a);
         return !outcome;
       });
       if (n.done) return finish(n);

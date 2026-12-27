@@ -25,7 +25,6 @@ import { guard as realGuard, snapshot as realSnapshot, type TreeSnapshot, guardW
 import {
   type Halt,
   type JournalEntry,
-  annotateJournal,
   appendJournal,
   nextLine,
   readHalt,
@@ -37,7 +36,7 @@ import { type RoleGrant, grantFor } from './roles';
 import { addSpend, isoWeek, weekSpend } from './runner';
 import { sendCorrectionRequest } from './requests';
 import { type StepContext, type StepOutcome, execStep as realExecStep, outcomeFields } from './steps';
-import { type ReviewOutcome, reviewRecord } from './review-outcome';
+import { type ReviewOutcome, annotateReview } from './review-outcome';
 
 export const ARTICLE_BRIEF = 'src/modules/article/briefs/article.md';
 export const ARTICLE_REVIEW_BRIEF = 'src/modules/article/briefs/article-review.md';
@@ -84,7 +83,7 @@ export async function articleWork(
   let pending: { dir: string; line: number; mode: string } | null = null;
   const settle = (outcome: ReviewOutcome, mode?: string) => {
     if (!pending || (mode && pending.mode !== mode)) return;
-    annotateJournal(pending.dir, pending.line, reviewRecord('article-review.md', outcome, a));
+    annotateReview(pending.dir, pending.line, 'article-review.md', outcome, a);
     pending = null;
   };
   for (const storyId of stories) {
