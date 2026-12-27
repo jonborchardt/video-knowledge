@@ -18,7 +18,6 @@ export interface HistoryEntry {
   id: string;
   title: string;
   seconds: number | null;
-  pulledAt: string;
   lifetime: DateRange & { metrics: Metrics };
   last28: DateRange & { metrics: Metrics };
   /** A video's lifetime retention curve as the client gave it (empty: none drawn); a Short has none. */
@@ -30,7 +29,6 @@ export interface History {
 
 const DAY = 86_400_000;
 const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const addDays = (date: string, n: number) => isoDate(Date.parse(`${date}T00:00:00Z`) + n * DAY);
 
 export const loadHistory = (root = ROOT): History | null => readJson<History>(historyPath(root));
 
@@ -51,8 +49,8 @@ export async function pull(
 ): Promise<{ entries: HistoryEntry[]; end: string }> {
   const root = opts.root ?? ROOT;
   const today = opts.today ?? new Date();
-  const end = addDays(isoDate(today.getTime()), -3);
-  const last28: DateRange = { start: addDays(end, -27), end };
+  const end = isoDate(today.getTime() - 3 * DAY);
+  const last28: DateRange = { start: isoDate(Date.parse(end) - 27 * DAY), end };
   const stories = opts.topic && opts.storyId ? [{ topic: opts.topic, storyId: opts.storyId }] : allStories(root);
   const entries: HistoryEntry[] = [];
   for (const { topic, storyId } of stories) {
@@ -69,7 +67,6 @@ export async function pull(
         id: v.id,
         title: v.title,
         seconds: v.seconds,
-        pulledAt: today.toISOString(),
         lifetime: { ...lifetime, metrics: await client.metrics(v.id, lifetime) },
         last28: { ...last28, metrics: await client.metrics(v.id, last28) },
         ...(v.kind === 'youtube-video' && { curve: await client.retention(v.id, lifetime) }),

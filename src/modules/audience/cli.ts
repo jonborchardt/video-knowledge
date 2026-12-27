@@ -7,8 +7,7 @@
 // there is no client yet (no token), so pull fails.
 import { readFileSync } from 'node:fs';
 import { loadDotEnv } from '../../shared/io';
-import { pull, report } from './audience';
-import { AnalyticsError, fakeClient } from './client';
+import { fakeClient, pull, report } from './index';
 
 loadDotEnv();
 const [cmd, topic, storyId] = process.argv.slice(2);
@@ -28,7 +27,7 @@ async function main() {
     case 'pull': {
       if (!!topic !== !!storyId) usage();
       const fake = process.env.AUDIENCE_FAKE;
-      if (!fake) throw new AnalyticsError('no token: the YouTube Analytics client is not built yet', 'token');
+      if (!fake) throw new Error('no token: the YouTube Analytics client is not built yet');
       const { entries, end } = await pull(fakeClient(fake), { topic, storyId });
       console.log(`pulled ${entries.length} output(s) to ${end} into docs/audience.json`);
       break;

@@ -30,16 +30,6 @@ export interface AnalyticsClient {
   retention(videoId: string, range: DateRange): Promise<CurvePoint[]>;
 }
 
-/** A failed call: the CLI prints the message on one line and exits 1. */
-export class AnalyticsError extends Error {
-  constructor(
-    message: string,
-    readonly kind: 'quota' | 'network' | 'token',
-  ) {
-    super(message);
-  }
-}
-
 export interface FakeState {
   metrics?: Record<string, Partial<Metrics>>;
   curves?: Record<string, CurvePoint[]>;
@@ -49,25 +39,22 @@ export interface FakeState {
 
 /** A recording client over a JSON file: every query is appended to `queries`; `fail` throws on every call. */
 export function fakeClient(file: string): AnalyticsClient {
-  const call = <T>(kind: 'metrics' | 'retention', id: string, range: DateRange, answer: (s: FakeState) => T): T => {
+  // A failed call throws an Error whose message the CLI prints on one line.
+  const record = (kind: 'metrics' | 'retention', id: string, range: DateRange): FakeState => {
     const s = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}) as FakeState;
-    if (s.fail === 'quota')
-      throw new AnalyticsError('quota exceeded: the YouTube Analytics API refused the query', 'quota');
-    if (s.fail === 'network')
-      throw new AnalyticsError('network error: the YouTube Analytics API did not answer', 'network');
+    if (s.fail === 'quota') throw new Error('quota exceeded: the YouTube Analytics API refused the query');
+    if (s.fail === 'network') throw new Error('network error: the YouTube Analytics API did not answer');
     s.queries = [...(s.queries ?? []), { kind, id, ...range }];
     writeFileSync(file, JSON.stringify(s, null, 1));
-    return answer(s);
+    return s;
   };
   return {
     async metrics(id, range) {
-      return call('metrics', id, range, (s) => ({
-        ...(Object.fromEntries(METRICS.map((m) => [m, 0])) as Metrics),
-        ...s.metrics?.[id],
-      }));
+      const s = record('metrics', id, range);
+      return { ...(Object.fromEntries(METRICS.map((m) => [m, 0])) as Metrics), ...s.metrics?.[id] };
     },
     async retention(id, range) {
-      return call('retention', id, range, (s) => s.curves?.[id] ?? []);
+      return record('retention', id, range).curves?.[id] ?? [];
     },
   };
 }
