@@ -1,14 +1,17 @@
 // The weekly digest (spec §11): what went live, what is in production, what is blocked and the unblock, what waits on
 // the person, what was parked and why, the outbox's unsent mail, the queue quantities of §5.4 and the week's spend.
 // Rendered from the status rows and what later phases hand in through DigestExtra; sent once per configured slot.
+import { join, relative } from 'node:path';
 import type { Automation } from '../../shared/automation';
-import { ROOT } from '../../shared/io';
+import { ROOT, topicsDir } from '../../shared/io';
+import { HALT_CAUSES, type HaltCause, haltCause } from '../halt-cause';
+import { readJournal, RUN_DIR } from './journal';
 import { type OutMail, type Question, type QuestionState, openCorQuestions } from '../../modules/mail';
 import type { Mailer } from './mailer';
 import { type OutboxEntry, secretsOf, unsentOutbox } from './notify';
 import { redact } from '../../shared/redact';
 import { lastSlot, readSchedule, updateSchedule } from './schedule';
-import type { StatusRow } from './status';
+import { runFolders, type StatusRow } from './status';
 
 export interface DigestExtra {
   liveThisWeek?: { topic: string; storyId: string; url: string }[];
@@ -21,6 +24,7 @@ export interface DigestExtra {
   questions?: (Question & QuestionState)[]; // open mail questions: answers unaccepted, nobody waiting, never sent
   queue?: { readyStories: number; approvedTopics: number; awaitingApproval: number };
   spend?: { weekUsd: number; perWeekUsd: number };
+  halts?: HaltTally; // the period's halts by cause class (ticket 0712)
   secrets?: string[]; // what a body must never carry; the environment's secret families by default
 }
 
@@ -57,6 +61,65 @@ export function shadowSentence(s: ShadowCriteria): string {
   ].filter(Boolean);
   return `${head} (${s.agreed} of ${s.drafts} overall); not yet: ${short.join(', ')}. \`review.draft\` stays as it is.`;
 }
+export interface HaltTally {
+  total: number;
+  /** Classes with at least one halt, most first (ties in HALT_CAUSES order), each with its kinds most first. */
+  causes: { cause: HaltCause; count: number; kinds: { kind: string; count: number }[] }[];
+  /** Journals whose read threw, relative to topics/. */
+  unread: string[];
+}
+
+export const DIGEST_PERIOD_MS = 7 * 86400_000;
+
+/**
+ * Every halt of every run journal that opened in (from, to]. A halt line repeats the open halt (a failed resume, the
+ * article pass's re-journaled halt) when its step and stage both equal that halt's and no `finish` came between;
+ * any other halt line opens a new halt, dated by its first line.
+ */
+export function tallyHalts(root: string, from: number, to: number): HaltTally {
+  const kinds = new Map<string, number>();
+  const unread: string[] = [];
+  for (const d of runFolders(root)) {
+    const run = join(d.dir, RUN_DIR);
+    let journal;
+    try {
+      journal = readJournal(run);
+    } catch {
+      unread.push(relative(topicsDir(root), join(run, 'journal.jsonl')).replaceAll('\\', '/'));
+      continue;
+    }
+    let open: { step: string; stage: string } | null = null;
+    for (const e of journal) {
+      if (e.kind === 'finish') open = null;
+      if (e.kind !== 'halt' || (open && open.step === e.step && open.stage === e.stage)) continue;
+      open = { step: e.step, stage: e.stage };
+      const t = Date.parse(e.at);
+      if (t > from && t <= to) kinds.set(e.step, (kinds.get(e.step) ?? 0) + 1);
+    }
+  }
+  const byCount = (a: { count: number }, b: { count: number }) => b.count - a.count;
+  const causes = HALT_CAUSES.map((cause) => {
+    const ks = [...kinds]
+      .filter(([k]) => haltCause(k) === cause)
+      .map(([kind, count]) => ({ kind, count }))
+      .sort((x, y) => byCount(x, y) || x.kind.localeCompare(y.kind));
+    return { cause, count: ks.reduce((s, k) => s + k.count, 0), kinds: ks };
+  })
+    .filter((c) => c.count > 0)
+    .sort(byCount); // stable: ties keep HALT_CAUSES order
+  return { total: causes.reduce((s, c) => s + c.count, 0), causes, unread };
+}
+
+const haltLines = (t: HaltTally): string[] => [
+  '',
+  '## Halts by cause',
+  ...(t.total === 0 && t.unread.length === 0 ? ['no halts'] : []),
+  ...t.causes.flatMap((c) => [
+    `${c.cause}: ${c.count} of ${t.total} halts`,
+    ...c.kinds.map((k) => `  - ${k.kind}: ${k.count}`),
+  ]),
+  ...t.unread.map((p) => `Not counted (journal could not be read): ${p}`),
+];
 const h = (n: number) => (n === 1 ? '1 hour' : `${Math.round(n)} hours`);
 
 export function renderDigest(rows: StatusRow[], extra: DigestExtra, a: Automation): Omit<OutMail, 'messageId'> {
@@ -103,6 +166,7 @@ export function renderDigest(rows: StatusRow[], extra: DigestExtra, a: Automatio
         (q) => `- ${q.id} ${questionLine(q)}${q.about ? ` (${q.about})` : ''}: ${clean(q.subject)}`,
       ),
     ),
+    ...(extra.halts ? haltLines(extra.halts) : []),
     ...section(
       'Mail that could not be sent',
       (extra.unsent ?? []).map((e) => `- ${e.kind} "${e.subject}" to ${e.to} (${e.attempts} attempts)`),
@@ -146,6 +210,7 @@ export async function sendDigestIfDue(
         ...extra,
         unsent: extra.unsent ?? unsentOutbox(root),
         questions: extra.questions ?? openCorQuestions(root, now()),
+        halts: extra.halts ?? tallyHalts(root, now() - DIGEST_PERIOD_MS, now()),
       },
       a,
     ),
