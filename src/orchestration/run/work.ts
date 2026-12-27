@@ -149,7 +149,7 @@ export function releaseJobs(a: Automation, root = ROOT, isAlive: (pid: number) =
 }
 
 /** Every approved proposal that is not researched yet (no ready story), never a fixture topic's, with no live run
- *  and no halt in its topic run folder but an `agent-blocked` one (the caller has checked the block no longer stands:
+ *  and no halt in its topic run folder but an `agent-blocked` one (`nextJob`, the one caller, has checked the block no longer stands:
  *  the topic is offered again, never as a story resume). */
 export function topicJobs(root = ROOT, isAlive: (pid: number) => boolean = alive): Job[] {
   const out: Job[] = [];
