@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRole, Automation } from '../../shared/automation';
 import { cliArgv } from '../../shared/cli';
+import { redact } from '../../shared/redact';
 import type { Step } from '../production';
-import { agentCause, type AgentCause } from './agent-cause';
+import { agentCauseLine, type AgentCause } from './agent-cause';
 import { type AgentResult, type ModelUsage, runAgent, UNATTENDED } from './agent';
 import { type AttemptRecord, writeAttempt } from './journal';
 import { killTree } from './proc';
@@ -38,6 +39,9 @@ export interface StepOutcome {
   overCap?: boolean;
   /** Why the last agent attempt failed, when the classifier names a cause (a fact only: nothing acts on it here). */
   cause?: AgentCause;
+  /** The line the cause was read from, one line, secrets redacted, capped: for the machine-wide block
+   *  (agent-block.ts) only, never journaled. */
+  causeLine?: string;
 }
 
 /** The journal fields of a step's outcome (spread into the runner's journal line): the exit, time, cost, session and
@@ -98,6 +102,8 @@ export function timeoutFor(a: Automation, cli: string, args: string[]): number {
 }
 
 const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
+const secretValues = (env: NodeJS.ProcessEnv): string[] =>
+  Object.entries(env).flatMap(([k, v]) => (SECRET_KEY.test(k) && v ? [v] : []));
 const FAMILY: Record<string, RegExp | undefined> = {
   publish: /^(YOUTUBE_|APPROVAL_)/,
   social: /^X_/,
@@ -399,7 +405,13 @@ export async function execStep(a: Automation, s: Step, ctx: StepContext): Promis
     );
     results.push(last);
     const finished = new Date();
-    const cause = last.ok ? null : agentCause(last, finished);
+    const classified = last.ok ? null : agentCauseLine(last, finished);
+    const cause = classified?.cause ?? null;
+    const causeLine = classified
+      ? redact(classified.line, secretValues(ctx.env ?? process.env))
+          .trim()
+          .slice(0, 300)
+      : null;
     record({
       ...open,
       finishedAt: finished.toISOString(),
@@ -438,6 +450,7 @@ export async function execStep(a: Automation, s: Step, ctx: StepContext): Promis
       error,
       rounds: round + 1,
       ...(cause && { cause }),
+      ...(causeLine !== null && { causeLine }),
       ...extra,
     });
     const guarded = (why: string) => result(false, last?.exit ?? null, why, { guardFailed: true });

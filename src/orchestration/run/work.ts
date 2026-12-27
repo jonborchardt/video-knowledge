@@ -10,7 +10,8 @@ import type { Automation } from '../../shared/automation';
 import type { Mailer } from './mailer';
 import { ROOT, scriptDir, topicsDir } from '../../shared/io';
 import { loadDecisions, topicBoard } from '../production';
-import { RUN_DIR } from './journal';
+import { RUN_DIR, readHalt } from './journal';
+import { standingBlock } from './agent-block';
 import { readLock } from './lock';
 import { alive } from './proc';
 import { releasePending } from './release';
@@ -81,6 +82,8 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
   // launches first (spec §4.4): a live, verified release group whose site update is pending
   for (const job of (deps.launches ?? (() => launchJobs(a, root)))())
     if (!skip.some((s) => sameJob(s, job))) return job;
+  // a lapsed login or a far-off limit (agent-block.ts): every other job runs an agent, so none starts
+  if (standingBlock(root, (deps.now ?? Date.now)())) return null;
   const due: DueResume[] = readSchedule(root).due ?? [];
   if (storyRoom)
     for (const d of due) {
@@ -146,13 +149,14 @@ export function releaseJobs(a: Automation, root = ROOT, isAlive: (pid: number) =
 }
 
 /** Every approved proposal that is not researched yet (no ready story), never a fixture topic's, with no live run
- *  and no halt in its topic run folder. */
+ *  and no halt in its topic run folder but an `agent-blocked` one (the caller has checked the block no longer stands:
+ *  the topic is offered again, never as a story resume). */
 export function topicJobs(root = ROOT, isAlive: (pid: number) => boolean = alive): Job[] {
   const out: Job[] = [];
   for (const { proposal } of loadProposals(root)) {
     if (proposal.status !== 'approved' || isFixtureTopic(proposal.slug) || researched(proposal.slug, root)) continue;
     const dir = topicRunFolder(proposal.slug, root);
-    if (existsSync(join(dir, 'halt.json'))) continue;
+    if (existsSync(join(dir, 'halt.json')) && readHalt(dir)?.kind !== 'agent-blocked') continue;
     const lock = readLock(dir);
     if (lock && isAlive(lock.pid)) continue;
     out.push({ kind: 'topic', topic: proposal.slug, why: `research: the approved proposal ${proposal.slug}` });

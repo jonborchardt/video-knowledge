@@ -135,7 +135,9 @@ export async function notifyHalts(
   const current = new Set<string>();
   const sent: string[] = [];
   for (const r of rows) {
-    if (!r.halt || r.halt.retryable) continue; // a retryable halt resumes by itself; retries-spent is emailed
+    // a retryable halt resumes by itself (retries-spent is emailed); an agent-blocked one is the machine-wide block's,
+    // mailed once as the tick's preflight halt
+    if (!r.halt || r.halt.retryable || r.halt.kind === 'agent-blocked') continue;
     const key = haltKey(r.topic, r.storyId, r.halt);
     current.add(key);
     if (notified[key]) continue;

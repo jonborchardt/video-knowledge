@@ -28,7 +28,7 @@ describe('halt cause table', () => {
       ],
       recoverable: ['budget', 'cap', 'no-progress', 'retries-spent', 'revision-limit', 'timeout'],
       defect: ['forbidden-flag', 'git', 'lock-stale', 'preflight', 'unexpected-edit'],
-      external: ['deploy-timeout'],
+      external: ['agent-blocked', 'deploy-timeout'],
       unknown: [
         'blocking-findings',
         'graphics-review',
