@@ -68,6 +68,9 @@ const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_ADMIN
 /** The key families `secretsOf` (notify.ts) redacts; read here because notify.ts imports the runner, which imports
  *  this file. */
 export const REDACTED_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
+/** The values of the redacted key families set in `env`. */
+export const secretValuesOf = (env: NodeJS.ProcessEnv): string[] =>
+  Object.entries(env).flatMap(([k, v]) => (REDACTED_KEY.test(k) && v ? [v] : []));
 const STDERR_TAIL = 4000;
 
 /** The claude argv, pure: print mode, JSON result, the role's model and effort, the budget, dontAsk with the role's
@@ -200,7 +203,7 @@ export async function runAgent(
   const spawn = deps.spawn ?? nodeSpawn;
   const t0 = Date.now();
   const parentEnv = deps.env ?? process.env;
-  const secrets = Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) ? [v] : []));
+  const secrets = secretValuesOf(parentEnv);
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';

@@ -10,19 +10,19 @@ import type { Automation } from '../../shared/automation';
 import { readJson, writeJsonAtomic } from '../../shared/io';
 import { redact } from '../../shared/redact';
 import { haltCause } from '../halt-cause';
-import { REDACTED_KEY } from './agent';
+import { REDACTED_KEY, secretValuesOf } from './agent';
 import { type Halt, type JournalEntry, journaledHalts } from './journal';
 
-export const RECURRING_RUNS = 3;
+const RECURRING_RUNS = 3;
 const WINDOW_MS = 7 * 86400_000;
 const DAY_MS = 86400_000;
-export const FILINGS_PER_DAY = 5;
-export const ORCH_TIMEOUT_MS = 30_000;
+const FILINGS_PER_DAY = 5;
+const ORCH_TIMEOUT_MS = 30_000;
 const LOG_TAIL = 20;
 /** Under `.automation/` (AUTOMATION_DIR in runner.ts, spelled out here: runner.ts imports this module). */
 export const recordPath = (root: string) => join(root, '.automation', 'recurring-halts.json');
 
-export interface Filing {
+interface Filing {
   key: string;
   ticket: string;
   at: string;
@@ -39,7 +39,7 @@ export interface RecurringOptions {
   journal: (e: Omit<JournalEntry, 'at' | 'runId'>) => unknown;
 }
 
-export const recurringKey = (h: Pick<Halt, 'kind' | 'stage'>) => `Recurring halt: ${h.kind} at ${h.stage}`;
+const recurringKey = (h: Pick<Halt, 'kind' | 'stage'>) => `Recurring halt: ${h.kind} at ${h.stage}`;
 
 export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): void {
   if (!a.enabled.recurringTickets) return;
@@ -102,11 +102,8 @@ export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): 
   }
 }
 
-const secretsOf = (env: NodeJS.ProcessEnv) =>
-  Object.entries(env).flatMap(([k, v]) => (REDACTED_KEY.test(k) && v ? [v] : []));
-
 function bodyOf(h: Halt, runs: { runId: string; topic: string; storyId: string; at: string }[], o: RecurringOptions) {
-  const secrets = secretsOf(o.env ?? process.env);
+  const secrets = secretValuesOf(o.env ?? process.env);
   const steps = join(o.dir, 'steps');
   const newest = existsSync(steps)
     ? readdirSync(steps)
@@ -165,8 +162,8 @@ const idOf = (out: string): string | null => {
 };
 
 type OrchResult = { ok: true; out: string } | { ok: false; error: string };
-/** `orch` as a bounded child in the repo root, with no secret in its environment; on win32 the `orch.cmd` shim, through
- *  a shell with every argument quoted when Node refuses a `.cmd` without one (CVE-2024-27980). */
+/** `orch` as a bounded child in the repo root, with no secret in its environment; on win32 the `orch.cmd` shim through
+ *  a shell with every argument quoted, since Node refuses a `.cmd` without one (CVE-2024-27980). */
 function orch(args: string[], o: RecurringOptions): OrchResult {
   const env = Object.fromEntries(Object.entries(o.env ?? process.env).filter(([k]) => !REDACTED_KEY.test(k)));
   const win = process.platform === 'win32';
@@ -177,9 +174,9 @@ function orch(args: string[], o: RecurringOptions): OrchResult {
     timeout: o.timeoutMs ?? ORCH_TIMEOUT_MS,
     windowsHide: true,
   };
-  let r = spawnSync(win ? 'orch.cmd' : 'orch', args, opts);
-  if (win && (r.error as NodeJS.ErrnoException | undefined)?.code === 'EINVAL')
-    r = spawnSync(['orch.cmd', ...args].map((x) => `"${x.replaceAll('"', '""')}"`).join(' '), { ...opts, shell: true });
+  const r = win
+    ? spawnSync(['orch.cmd', ...args].map((x) => `"${x.replaceAll('"', '""')}"`).join(' '), { ...opts, shell: true })
+    : spawnSync('orch', args, opts);
   const what = `orch ${args.slice(0, 2).join(' ')}`;
   const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
   if (code === 'ETIMEDOUT' || (r.signal && !r.error)) return { ok: false, error: `${what} timed out` };

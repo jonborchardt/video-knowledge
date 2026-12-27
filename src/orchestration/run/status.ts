@@ -23,8 +23,6 @@ export interface StatusRow {
   costUsd: number;
 }
 
-export { runFolders };
-
 export function statusOf(root = ROOT, isAlive: (pid: number) => boolean = alive): StatusRow[] {
   const rows: StatusRow[] = [];
   for (const d of runFolders(root)) {
@@ -63,10 +61,6 @@ export function statusOf(root = ROOT, isAlive: (pid: number) => boolean = alive)
     });
   return rows;
 }
-
-/** The story id a folder belongs to: its script.json names it; a folder without one yet (a run between its first
- *  step and the writer's file) is matched to the topic's stories.json by slug, so its row key is the board's from the
- *  first step; a folder no story explains keeps its slug. */
 
 /** A standing agent block first (agent-block.ts), then the runs, then the open mail questions (an answer nobody
  *  accepted yet, a question nobody answered, one that never went): where a session looks first. Listing acknowledges
