@@ -15,7 +15,7 @@ describe('roles (the agent permission table, as code)', () => {
     );
     expect(g.writable.some((p) => p.startsWith('src/'))).toBe(false);
     expect(g.shell).toEqual([]);
-    expect(g.web).toBe(true);
+    expect(g.web).toBe(false);
   });
   it('a reviewer writes only the review files of its subject', () => {
     const g = grantFor('reviewer', subject);
@@ -55,6 +55,19 @@ describe('roles (the agent permission table, as code)', () => {
       'proposals/ev-range.review.json',
     ]);
     expect(grantFor('notes', { topic: 'x' }).writable).toEqual([]);
+  });
+  it('a role gets the web only when its brief uses it', () => {
+    expect(Object.fromEntries(AGENT_ROLES.map((r) => [r, grantFor(r, { ...subject, slug: 'ev-range' }).web]))).toEqual({
+      writer: false,
+      reviewer: false,
+      draftReview: false,
+      graphics: false,
+      notes: false,
+      collect: true,
+      extraction: true,
+      discovery: true,
+      proposalReview: true,
+    });
   });
   it('content roles are every role without a shell', () => {
     expect(CONTENT_ROLES.sort()).toEqual(
