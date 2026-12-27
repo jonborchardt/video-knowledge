@@ -130,11 +130,17 @@ export const CONTENT_ROLES: AgentRole[] = (
   ] as AgentRole[]
 ).filter((r) => grantFor(r, { topic: 't', storyId: 's', slug: 'x' }).shell.length === 0);
 
-/** The `--disallowedTools` rules every role gets: the secrets and the machinery. Deny beats allow in Claude Code. */
+/** The `--disallowedTools` rules every role gets: the secrets and the machinery. Deny beats allow in Claude Code.
+ *  The `Read(...)` rules (they govern Grep and Glob too, best-effort there) take the secrets and the operational
+ *  folders (a run's own files, `.automation/`, `.git/`) out of the one thing an agent may read, the working copy
+ *  (`Read(./**)` in agentArgs). A Read denial also blocks Edit on the path; all three folders are Edit-denied below. */
 const DENIED_BASE = [
   'Read(.env)',
   'Read(.env.*)',
   'Read(.secrets/**)',
+  'Read(topics/**/run/**)',
+  'Read(.automation/**)',
+  'Read(.git/**)',
   'Edit(package.json)',
   'Edit(package-lock.json)',
   'Edit(automation.json)',
