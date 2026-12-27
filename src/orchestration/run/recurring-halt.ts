@@ -45,14 +45,14 @@ export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): 
   if (!a.enabled.recurringTickets) return;
   const cause = haltCause(h.kind);
   if (cause !== 'defect' && cause !== 'recoverable') return;
-  const line = (e: { error?: string; ticket?: string }) =>
+  const journalTicket = (e: { error?: string; ticket?: string }) =>
     o.journal({ stage: h.stage, next: '', step: 'orch ticket', kind: 'ticket', attempt: 0, ...e });
   try {
     const now = Date.parse(h.at);
     const runs = new Map<string, { topic: string; storyId: string; at: string }>();
+    // no upper bound: `halt()` stamps `h.at` before the journal stamps this halt's own line, which may land later
     for (const { topic, storyId, entry: e } of journaledHalts(o.root).halts) {
-      const t = Date.parse(e.at);
-      if (e.step === h.kind && e.stage === h.stage && t > now - WINDOW_MS && t <= now)
+      if (e.step === h.kind && e.stage === h.stage && Date.parse(e.at) > now - WINDOW_MS)
         runs.set(e.runId, { topic, storyId, at: e.at });
     }
     if (runs.size < RECURRING_RUNS) return;
@@ -63,13 +63,13 @@ export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): 
       const shown = orch(['ticket', 'show', last.ticket, '--json'], o);
       const status = shown.ok ? statusOf(shown.out) : null;
       if (status === null || status === 'open' || status === 'in-progress')
-        return void line({
+        return void journalTicket({
           ticket: last.ticket,
           error: `not filed: ticket ${last.ticket} for "${key}" is ${status ?? `unreadable (${shown.ok ? 'no status' : shown.error})`}`,
         });
     }
     if (record.filings.filter((f) => Date.parse(f.at) > now - DAY_MS).length >= FILINGS_PER_DAY)
-      return void line({ error: `not filed: ${FILINGS_PER_DAY} filings in 24 hours ("${key}")` });
+      return void journalTicket({ error: `not filed: ${FILINGS_PER_DAY} filings in 24 hours ("${key}")` });
 
     const tmp = mkdtempSync(join(tmpdir(), 'vk-ticket-'));
     try {
@@ -83,19 +83,20 @@ export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): 
         ),
       );
       const added = orch(['ticket', 'add', key, '--type', 'bug', '--area', 'other', '--body-file', body, '--json'], o);
-      if (!added.ok) return void line({ error: added.error });
+      if (!added.ok) return void journalTicket({ error: added.error });
       const ticket = idOf(added.out);
-      if (!ticket) return void line({ error: `orch ticket add printed no ticket id: ${added.out.slice(0, 200)}` });
+      if (!ticket)
+        return void journalTicket({ error: `orch ticket add printed no ticket id: ${added.out.slice(0, 200)}` });
       record.filings.push({ key, ticket, at: h.at });
       mkdirSync(dirname(recordPath(o.root)), { recursive: true });
       writeJsonAtomic(recordPath(o.root), record);
-      line({ ticket });
+      journalTicket({ ticket });
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   } catch (err) {
     try {
-      line({ error: `orch ticket: ${(err as Error).message}` });
+      journalTicket({ error: `orch ticket: ${(err as Error).message}` });
     } catch {
       /* the run's halt stands as written */
     }
@@ -154,11 +155,12 @@ const statusOf = (out: string): string | null => {
   const s = (parse(out)?.ticket as { status?: unknown } | undefined)?.status;
   return typeof s === 'string' ? s : null;
 };
-/** A mutation's `--json` prints the ticket. */
+/** A mutation's `--json` prints the ticket; an id outside `[A-Za-z0-9_-]` is no id (it reaches a cmd.exe line). */
 const idOf = (out: string): string | null => {
   const j = parse(out);
   const id = (j?.ticket as { id?: unknown } | undefined)?.id ?? j?.id;
-  return typeof id === 'number' || (typeof id === 'string' && id) ? String(id) : null;
+  const s = typeof id === 'number' || typeof id === 'string' ? String(id) : '';
+  return /^[A-Za-z0-9_-]+$/.test(s) ? s : null;
 };
 
 type OrchResult = { ok: true; out: string } | { ok: false; error: string };

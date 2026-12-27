@@ -85,7 +85,13 @@ const board = (stage: string): BoardNext =>
     done: false,
   }) as unknown as BoardNext;
 /** One story run that halts `unexpected-edit` at `graphics`, its step log carrying the secret. */
-const haltRun = (root: string, env: NodeJS.ProcessEnv, n: number, a = on, extra: { orchTimeoutMs?: number } = {}) =>
+const haltRun = (
+  root: string,
+  env: NodeJS.ProcessEnv,
+  n: number,
+  a = on,
+  extra: { orchTimeoutMs?: number; now?: () => number } = {},
+) =>
   runStory(T, `decision:s${n}`, a, {
     approver: 'automated: test',
     root,
@@ -149,6 +155,24 @@ describe('a recurring defect halt files one orch ticket', () => {
     expect(body).toContain('[redacted]');
     expect(c[0].envKeys).not.toContain('APPROVAL_SECRET');
     expect(ticketLines(root, 3)).toMatchObject([{ kind: 'ticket', ticket: '900' }]);
+  });
+  it('the third halt files when the journal stamps its halt line after the halt (an advancing clock)', async () => {
+    const { root, env } = setup();
+    await haltRun(root, env, 1);
+    await haltRun(root, env, 2);
+    let t = NOW + 3 * 60_000;
+    await haltRun(root, env, 3, on, { now: () => (t += 1) });
+    const halt = readHalt(runDir(T, 'decision:s3', root))!;
+    const line = readJournal(runDir(T, 'decision:s3', root)).find((e) => e.kind === 'halt')!;
+    expect(Date.parse(line.at)).toBeGreaterThan(Date.parse(halt.at));
+    expect(calls(root).filter((x) => x.argv[1] === 'add')).toHaveLength(1);
+  });
+  it('an id outside [A-Za-z0-9_-] is no id: one journal line, no record', async () => {
+    const { root, env } = setup();
+    for (const n of [1, 2]) await haltRun(root, env, n);
+    await haltRun(root, { ...env, FAKE_ORCH_ID: '9%PATH%' }, 3);
+    expect(ticketLines(root, 3)).toMatchObject([{ error: expect.stringContaining('printed no ticket id') }]);
+    expect(existsSync(recordPath(root))).toBe(false);
   });
   it('a fourth halt while the ticket is open files nothing more; the record holds the key and the id (AC3)', async () => {
     const { root, env } = setup();

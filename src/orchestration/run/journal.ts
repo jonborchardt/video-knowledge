@@ -254,6 +254,9 @@ export function runFolders(root: string): { topic: string; dir: string; storyId:
   return out;
 }
 
+/** The story id a folder belongs to: its script.json names it; a folder without one yet (a run between its first
+ *  step and the writer's file) is matched to the topic's stories.json by slug, so its row key is the board's from the
+ *  first step; a folder no story explains keeps its slug. */
 function idFromDir(dir: string, slug: string, topic: string, root: string): string {
   const script = join(dir, 'script.json');
   if (existsSync(script)) {

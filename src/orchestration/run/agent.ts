@@ -65,7 +65,7 @@ export const UNATTENDED =
   'reviewer, you may fail the work for substance, not only for form, and you must say why in terms a person can check.';
 
 const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_ADMIN)/;
-/** The key families `secretsOf` (notify.ts) redacts; read here because notify.ts imports the runner, which imports
+/** The key families `secretsOf` (notify.ts) and recurring-halt.ts redact; read here because notify.ts imports the runner, which imports
  *  this file. */
 export const REDACTED_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
 /** The values of the redacted key families set in `env`. */

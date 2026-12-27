@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for orch in the recurring-halt tests, reached through a shim on PATH. It appends one JSON line per call
 // to $FAKE_ORCH_DIR/calls.jsonl (argv, the --body-file's text and whether it existed, the environment's keys) and
-// answers by $FAKE_ORCH_MODE: unset answers `ticket add` with the next id and `ticket show` with $FAKE_ORCH_STATUS
+// answers by $FAKE_ORCH_MODE: unset answers `ticket add` with the next id ($FAKE_ORCH_ID instead when set) and `ticket show` with $FAKE_ORCH_STATUS
 // (default open); `fail` exits 1; `hang` writes its pid to $FAKE_ORCH_DIR/hang.pid and sleeps (at most 20 s).
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +30,8 @@ if (mode === 'hang') {
   await new Promise((r) => setTimeout(r, 20_000));
   process.exit(0);
 }
-if (argv[0] === 'ticket' && argv[1] === 'add') process.stdout.write(JSON.stringify({ id: 900 + n, status: 'open' }));
+if (argv[0] === 'ticket' && argv[1] === 'add')
+  process.stdout.write(JSON.stringify({ id: process.env.FAKE_ORCH_ID ?? 900 + n, status: 'open' }));
 else if (argv[0] === 'ticket' && argv[1] === 'show')
   process.stdout.write(
     JSON.stringify({ ticket: { id: Number(argv[2]), status: process.env.FAKE_ORCH_STATUS ?? 'open' } }),
