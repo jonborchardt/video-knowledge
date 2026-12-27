@@ -26,6 +26,7 @@ import type { Step } from '../production';
 import { guard as realGuard, snapshot as realSnapshot, type TreeSnapshot } from './guard';
 import {
   type Halt,
+  type HaltExtra,
   type JournalEntry,
   type RunHaltKind,
   TOPIC_RUN_DIR,
@@ -239,7 +240,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
     why: string,
     unblock: Halt['unblock'],
     n: TopicNext,
-    extra: Pick<Halt, 'retryable' | 'notBefore' | 'cause'> = {},
+    extra: HaltExtra = {},
   ): RunResult => {
     const h: Halt = {
       kind,
@@ -598,7 +599,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
           const waiting = outs.findIndex((x) => isWaiting(x.cause));
           if (waiting >= 0) {
             const cause = outs[waiting].cause!;
-            const w = waitingHalt(cause, now(), pending[waiting].text.split('\n')[0].slice(0, 120));
+            const w = waitingHalt(cause, now(), pending[waiting].text);
             return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- topic ${topic}` }, n, {
               retryable: true,
               cause,

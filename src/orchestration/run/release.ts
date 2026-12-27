@@ -26,7 +26,7 @@ import {
   openRequest,
 } from '../../modules/publishing';
 import { type BoardNext, type Step, stepsOf } from '../production';
-import { type Halt, type RunHaltKind, runDir } from './journal';
+import { type Halt, type HaltExtra, type RunHaltKind, runDir } from './journal';
 import { decidedAt } from './resume';
 import { automationDir } from './notify';
 import type { RunResult } from './runner';
@@ -247,12 +247,7 @@ export interface ReleaseContext {
   /** Runs one step (a child CLI or an agent) under the story's lock, journaled and guarded; `stage` names it. */
   run: (step: Step, stage: string) => Promise<StepOutcome | RunResult>;
   runShort: (shortStoryId: string) => Promise<RunResult>;
-  halt: (
-    kind: RunHaltKind,
-    why: string,
-    unblock: Halt['unblock'],
-    extra?: Pick<Halt, 'retryable' | 'notBefore' | 'cause'>,
-  ) => RunResult;
+  halt: (kind: RunHaltKind, why: string, unblock: Halt['unblock'], extra?: HaltExtra) => RunResult;
   done: () => RunResult;
   board: () => BoardNext;
   /** Phase 2 Task 6: sends the draft or release request mail; absent until then, or without a mailbox. */

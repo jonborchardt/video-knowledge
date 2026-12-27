@@ -21,6 +21,7 @@ import {
   nextLine,
   clearHalt,
   type Halt,
+  type HaltExtra,
   isWaiting,
   type JournalEntry,
   readJournal,
@@ -305,7 +306,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     why: string,
     unblock: Halt['unblock'],
     board: BoardNext,
-    extra: Pick<Halt, 'retryable' | 'notBefore' | 'cause'> = {},
+    extra: HaltExtra = {},
   ): RunResult => {
     const h: Halt = {
       kind,
@@ -381,7 +382,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
    *  attempt: the run stops at once, retryable, and the tick resumes it when the cause can have cleared. */
   const waited = (out: StepOutcome, step: Step, board: BoardNext): RunResult | null => {
     if (!isWaiting(out.cause)) return null;
-    const w = waitingHalt(out.cause, now(), step.text.split('\n')[0].slice(0, 120));
+    const w = waitingHalt(out.cause, now(), step.text);
     return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- story ${topic} ${storyId}` }, board, {
       retryable: true,
       cause: out.cause,

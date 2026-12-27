@@ -42,10 +42,10 @@ export function resumesSince(dir: string, h: Pick<Halt, 'kind'>): number {
 }
 
 /** Waiting on limits has one bound: past it the halt is a person's. */
-export const WAIT_BOUND_HOURS = 12;
+const WAIT_BOUND_HOURS = 12;
 /** When the story began waiting on the machine's condition, in a row, or null: the first halt line with a waiting
  *  cause after the last finish, the last halt line without one, and the last prompt that did not end on one. */
-export function waitingSince(entries: JournalEntry[]): string | null {
+function waitingSince(entries: JournalEntry[]): string | null {
   let since: string | null = null;
   for (const e of entries) {
     if (e.kind === 'finish') since = null;

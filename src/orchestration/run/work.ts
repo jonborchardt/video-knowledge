@@ -85,7 +85,7 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
     if (!skip.some((s) => sameJob(s, job))) return job;
   const due: DueResume[] = readSchedule(root).due ?? [];
   const topicRuns = statusOf(root, deps.alive ?? alive).filter(
-    (r) => r.state === 'running' && r.storyId === 'research',
+    (r) => r.state === 'running' && r.storyId === RESEARCH_ROW,
   ).length;
   const topicRoom = topicRuns < a.runs.maxConcurrentTopicRuns;
   for (const d of due) {
