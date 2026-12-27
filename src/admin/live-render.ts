@@ -102,7 +102,7 @@ export function runningRowHtml(r: LiveRow, budget: LiveView['budget']): string {
 export function blockedItemHtml(r: LiveRow): string {
   const h = r.halt!;
   const retry = h.retryable
-    ? `retryable: ${h.retries} retr${h.retries === 1 ? 'y' : 'ies'} so far${h.nextRetryAt ? `, next at ${esc(h.nextRetryAt)}` : ', retries spent'}`
+    ? `${h.cause ? `waiting on ${esc(h.cause)}${h.nextRetryAt ? `, resumes at ${esc(h.nextRetryAt)}` : ''}; ` : ''}retryable: ${h.retries} retr${h.retries === 1 ? 'y' : 'ies'} so far${h.nextRetryAt ? `, next at ${esc(h.nextRetryAt)}` : ', retries spent'}`
     : 'a person decides';
   return (
     `<div class="grid gap-1"><span>${esc(r.topic)} / ${esc(r.storyId)}: <span class="font-medium text-destructive">${esc(h.kind)}</span> since ${esc(h.at)}</span>` +

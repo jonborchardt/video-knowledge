@@ -1016,3 +1016,83 @@ describe('shadowAgreement', () => {
     expect(readFileSync(join(root, '.automation', 'shadow.json'), 'utf8')).toContain('"entries"');
   });
 });
+
+// Ticket 0709: a draft-review agent on a limit, and a Short halted on one, halt the release retryable.
+describe('the release loop, waiting causes', () => {
+  it('a draft-review agent on a rate limit halts retryable with the cause, not step-failed "agent failed" or no-progress', async () => {
+    const s = draftStaged('accept', 'agent');
+    writeFileSync(
+      join(s.f.root, 'scenario.json'),
+      JSON.stringify([{ match: 'draft-review\\.md', actions: [], cost: 0, error: true, result: 'API Error: 429' }]),
+    );
+    const r = await s.run({ env: s.env }, s.a);
+    expect(r.halt).toMatchObject({ kind: 'step-failed', retryable: true, cause: { cause: 'rate-limit' } });
+    expect(r.halt?.why).not.toMatch(/draft-review agent failed/);
+    expect(r.halt).not.toHaveProperty('notBefore');
+    expect(existsSync(s.reviewFile)).toBe(false);
+  }, 600_000);
+
+  it('a Short halted on a usage limit halts its parent retryable with the same notBefore, not awaiting-person', async () => {
+    const s = staged({ shorts: 0 });
+    writeFileSync(
+      shortsPath(s.f.topic, s.f.story, s.f.root),
+      toJson({
+        topic: s.f.topic,
+        story: s.f.story,
+        parentFingerprints: { script: '', validation: '', storyboard: '', package: '', release: null },
+        rejected: [],
+        candidates: [
+          {
+            key: 's02',
+            scene: 'sc2',
+            section: 'answer',
+            sentences: ['s02'],
+            claims: [],
+            cites: [],
+            figures: [],
+            chart: null,
+            qualifications: [],
+            reviewed: true,
+            slug: 'one',
+            format: 'ONE FIGURE FROM THE RECORD',
+            hook: 'One figure.',
+            carries: [],
+            readiness: 'ready',
+            blocking: [],
+          },
+        ],
+      }),
+    );
+    const cause = { cause: 'usage-limit' as const, resetsAt: '9pm', resetsAtIso: '2099-01-01T21:00:00.000Z' };
+    const shortHalt: Halt = {
+      kind: 'step-failed',
+      stage: 'script',
+      why: 'the usage limit is reached (resets 9pm) at a step; the run resumes after 2099-01-01T21:01:00.000Z',
+      unblock: { kind: 'run', text: 'npm run run -- story x y' },
+      at: '2026-11-01T10:00:00.000Z',
+      runId: 'r',
+      board: { stage: 'script', next: '' },
+      retryable: true,
+      notBefore: '2099-01-01T21:01:00.000Z',
+      cause,
+    };
+    const r = await s.run({
+      exec: async (a, step, ctx) =>
+        /shorts -- discover/.test(step.text)
+          ? { kind: 'run', ok: true, exit: 0, ms: 1, costUsd: 0, sessionId: null, error: null, log: '' }
+          : execStep(a, step, ctx),
+      runShort: async (sid) => {
+        writeHalt(runDir(s.f.topic, sid, s.f.root), shortHalt);
+        return { outcome: 'halted', stage: 'script', halt: shortHalt, iterations: 1, costUsd: 0 };
+      },
+    });
+    expect(r.halt).toMatchObject({
+      kind: 'step-failed',
+      retryable: true,
+      notBefore: '2099-01-01T21:01:00.000Z',
+      cause,
+    });
+    const line = readJournal(runDir(s.f.topic, s.f.story, s.f.root)).findLast((e) => e.kind === 'halt')!;
+    expect(line.notBefore).toBe('2099-01-01T21:01:00.000Z');
+  }, 600_000);
+});

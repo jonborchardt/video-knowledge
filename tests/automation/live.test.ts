@@ -22,7 +22,7 @@ import {
   writeHalt,
 } from '../../src/orchestration/run/journal';
 import { type LiveDeps, liveView } from '../../src/orchestration/run/live';
-import { jobsHtml } from '../../src/admin/live-render';
+import { blockedItemHtml, jobsHtml } from '../../src/admin/live-render';
 import { addSpend, isoWeek } from '../../src/orchestration/run/runner';
 import { type Fixture, cliRoot, syntheticProduction } from '../production-helpers';
 
@@ -298,6 +298,41 @@ describe('liveView rows', () => {
     expect(disc).toMatchObject({ kind: 'discovery', state: 'halted' });
     expect(disc.halt?.kind).toBe('no-progress');
     expect(v.jobs.stuck).toEqual([]); // 20 minutes is under stuckAfterMinutes
+  });
+  it('a waiting halt shows its cause and resumes at notBefore, else at the backoff time; the Blocked item says both', () => {
+    const { root, story } = fresh();
+    const usage = { cause: 'usage-limit' as const, resetsAt: '1pm', resetsAtIso: '2026-11-10T13:00:00.000Z' };
+    const base = (cause: Halt['cause'], notBefore?: string): Halt => ({
+      kind: 'step-failed',
+      stage: 'script',
+      why: `${cause!.cause} at a step`,
+      unblock: { kind: 'run', text: `npm run run -- story ${T} x` },
+      at: ago(20),
+      runId: 'r1',
+      board: { stage: 'script', next: 'agent: script.md' },
+      retryable: true,
+      cause,
+      ...(notBefore && { notBefore }),
+    });
+    const d1 = story('decision:limited');
+    appendJournal(
+      d1,
+      entry({ kind: 'halt', step: 'step-failed', at: ago(20), cause: usage, notBefore: '2026-11-10T13:01:00.000Z' }),
+    );
+    writeHalt(d1, base(usage, '2026-11-10T13:01:00.000Z'));
+    const d2 = story('decision:rated');
+    appendJournal(d2, entry({ kind: 'halt', step: 'step-failed', at: ago(20), cause: { cause: 'rate-limit' } }));
+    writeHalt(d2, base({ cause: 'rate-limit' }));
+    const v = liveView(root, deps());
+    const limited = v.rows.find((r) => r.key === `${T}/decision:limited`)!;
+    expect(limited.halt).toMatchObject({ cause: 'usage-limit', nextRetryAt: '2026-11-10T13:01:00.000Z', retries: 0 });
+    const rated = v.rows.find((r) => r.key === `${T}/decision:rated`)!;
+    expect(rated.halt).toMatchObject({
+      cause: 'rate-limit',
+      nextRetryAt: new Date(Date.parse(ago(20)) + DEFAULTS.runs.retryBackoffMinutes[0] * 60_000).toISOString(),
+    });
+    const html = blockedItemHtml(limited);
+    expect(html).toContain('waiting on usage-limit, resumes at 2026-11-10T13:01:00.000Z');
   });
   it('the default board row comes from the real board of the story (a synthetic packaged production)', () => {
     const f = syntheticProduction('packaged');

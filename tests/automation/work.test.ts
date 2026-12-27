@@ -148,4 +148,25 @@ describe('work', () => {
     expect(idle.outcome).toBe('idle');
     expect(ran).toEqual([]);
   });
+  it("a topic run's due resume (the row `research`) runs the topic runner, never runStory, and drops the due entry", async () => {
+    const root = fresh();
+    writeSchedule(root, { due: [due('research')] });
+    const quiet = { pick: () => null, topics: () => [], scans: () => [] };
+    // without enabled.research the halt is not resumed by the work plane
+    expect(nextJob(on, root, quiet)).toBeNull();
+    const research = { ...on, enabled: { ...on.enabled, research: true } };
+    expect(nextJob(research, root, quiet)).toMatchObject({ kind: 'resume', topic: T, storyId: 'research' });
+    const stories: string[] = [];
+    const topics: string[] = [];
+    const r = await work(research, root, {
+      ...quiet,
+      now: () => 0,
+      runStory: async (_t, s) => (stories.push(s), done()),
+      runTopic: async (t) => (topics.push(t), done()),
+    });
+    expect(r.outcome).toBe('done');
+    expect(topics).toEqual([T]);
+    expect(stories).toEqual([]);
+    expect(readSchedule(root).due).toEqual([]);
+  });
 });

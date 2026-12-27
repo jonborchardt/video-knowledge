@@ -247,7 +247,12 @@ export interface ReleaseContext {
   /** Runs one step (a child CLI or an agent) under the story's lock, journaled and guarded; `stage` names it. */
   run: (step: Step, stage: string) => Promise<StepOutcome | RunResult>;
   runShort: (shortStoryId: string) => Promise<RunResult>;
-  halt: (kind: RunHaltKind, why: string, unblock: Halt['unblock'], extra?: { retryable?: boolean }) => RunResult;
+  halt: (
+    kind: RunHaltKind,
+    why: string,
+    unblock: Halt['unblock'],
+    extra?: Pick<Halt, 'retryable' | 'notBefore' | 'cause'>,
+  ) => RunResult;
   done: () => RunResult;
   board: () => BoardNext;
   /** Phase 2 Task 6: sends the draft or release request mail; absent until then, or without a mailbox. */
@@ -637,12 +642,19 @@ async function shortsPass(topic: string, storyId: string, c: ReleaseContext): Pr
   const halted = r.halted.length ? r.halted : shortsOwed(topic, storyId, c.root).halted;
   if (halted.length) {
     const h = halted[0];
-    const retryable = ['timeout', 'lock-stale'].includes(h.halt.kind);
+    // a Short waiting on a limit waits with its parent: the same resume time and cause, never a person's
+    const retryable = h.halt.retryable === true || ['timeout', 'lock-stale'].includes(h.halt.kind);
     return c.halt(
       retryable ? 'step-failed' : 'awaiting-person',
       `Short ${h.id} halted ${h.halt.kind}: ${h.halt.why}`,
       h.halt.unblock,
-      retryable ? { retryable: true } : undefined,
+      retryable
+        ? {
+            retryable: true,
+            ...(h.halt.notBefore && { notBefore: h.halt.notBefore }),
+            ...(h.halt.cause && { cause: h.halt.cause }),
+          }
+        : undefined,
     );
   }
   return null;

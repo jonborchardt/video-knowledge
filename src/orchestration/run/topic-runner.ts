@@ -32,8 +32,10 @@ import {
   appendJournal,
   nextLine,
   clearHalt,
+  isWaiting,
   readJournal,
   topicRunDir,
+  waitingHalt,
   writeHalt,
   writeValidateLog,
 } from './journal';
@@ -232,10 +234,36 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
   let handLeft: string[] = [];
   const approver = `automated: topic run ${runId}`;
 
-  const halt = (kind: RunHaltKind, why: string, unblock: Halt['unblock'], n: TopicNext): RunResult => {
-    const h: Halt = { kind, stage: n.stage, why, unblock, at: stamp(), runId, board: { stage: n.stage, next: n.next } };
+  const halt = (
+    kind: RunHaltKind,
+    why: string,
+    unblock: Halt['unblock'],
+    n: TopicNext,
+    extra: Pick<Halt, 'retryable' | 'notBefore' | 'cause'> = {},
+  ): RunResult => {
+    const h: Halt = {
+      kind,
+      stage: n.stage,
+      why,
+      unblock,
+      at: stamp(),
+      runId,
+      board: { stage: n.stage, next: n.next },
+      ...(extra.retryable && { retryable: true }),
+      ...(extra.notBefore && { notBefore: extra.notBefore }),
+      ...(extra.cause && { cause: extra.cause }),
+    };
     writeHalt(dir, h);
-    journal({ stage: n.stage, next: n.next, step: kind, kind: 'halt', attempt, error: why });
+    journal({
+      stage: n.stage,
+      next: n.next,
+      step: kind,
+      kind: 'halt',
+      attempt,
+      error: why,
+      ...(extra.cause && { cause: extra.cause }),
+      ...(extra.notBefore && { notBefore: extra.notBefore }),
+    });
     clearInterval(beat);
     release(dir, lock);
     return { outcome: 'halted', stage: n.stage, halt: h, iterations, costUsd: cost };
@@ -553,6 +581,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
               record(n, slice[k], out, 1);
             });
             outs.push(...results);
+            if (results.some((x) => isWaiting(x.cause))) break; // the next slice would only meet the same limit
           }
           const guarded = outs.find((x) => x.guardFailed);
           if (guarded)
@@ -564,6 +593,18 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
             );
           const failed = outs.find((x) => !x.ok);
           if (brief === 'extract.md') markExtracted([...skipped, ...pending.filter((_, k) => outs[k]?.ok)]);
+          // an agent that ended on the machine's condition (a usage limit, a rate limit, an unreachable API) was no
+          // attempt: the run stops retryable before any round counter moves, whatever the brief tolerates
+          const waiting = outs.findIndex((x) => isWaiting(x.cause));
+          if (waiting >= 0) {
+            const cause = outs[waiting].cause!;
+            const w = waitingHalt(cause, now(), pending[waiting].text.split('\n')[0].slice(0, 120));
+            return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- topic ${topic}` }, n, {
+              retryable: true,
+              cause,
+              ...(w.notBefore && { notBefore: w.notBefore }),
+            });
+          }
           if (brief === 'studies.md') {
             const r = readJson<StudiesRounds>(join(dir, STUDIES_ROUNDS_FILE)) ?? { rounds: [] };
             r.rounds.push({ at: stamp(), added: countDocs(topic, root) - docsBefore });

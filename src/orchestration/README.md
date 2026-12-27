@@ -67,6 +67,13 @@ only on `main`, never a file that was dirty before, that a live run or a pending
 with a live run (`storyRunLive` in `lock.ts`: its own or a Short's) is left alone by the inbox and the due step. Everything stays off until `automation.json` turns it on; the scheduler commands are printed, never
 created. Mail is the mail module's (`src/modules/mail/`): orchestration decides what to send and when, and reaches the mailbox only through the `Mailer` seam (`run/mailer.ts`, the module's CLI as a child; `FakeMailer` in tests).
 
+An agent that ends on the machine's condition (`isWaiting` in `run/journal.ts`: the classifier's `usage-limit`,
+`rate-limit` or `api-unreachable`) is no failed attempt: the story runner, the topic runner and the release loop halt
+at once `step-failed` with `retryable`, the `cause` and, for a usage limit with a reset, `notBefore` (the reset plus a
+minute); `dueResumes` waits for `notBefore` without spending the backoff, a rate limit or an unreachable API takes
+the backoff array, and twelve hours of waiting in a row (`WAIT_BOUND_HOURS`) rewrite the halt `retries-spent`, a
+person's. A topic run's due resume (the row `research`) runs the topic runner, with `enabled.research`.
+
 ## Phase 3: approval by reply, publication and launch
 
 `run/replies.ts` is the reply grammar (spec §7.2: the first line of the person's own text decides, and a release

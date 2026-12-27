@@ -53,8 +53,11 @@ export interface JournalEntry {
   apiMs?: number;
   rounds?: number;
   overCap?: boolean;
-  /** Why the step's last agent attempt failed, when the classifier (agent-cause.ts) names a cause. */
+  /** Why the step's last agent attempt failed, when the classifier (agent-cause.ts) names a cause; on a halt line,
+   *  the waiting cause the halt waits on. */
   cause?: AgentCause;
+  /** On a halt line: the halt's `notBefore` (a usage limit's reset), when it has one. */
+  notBefore?: string;
 }
 
 /** Appends one line and returns its 1-based line number (the key of the step's attempt records). */
@@ -184,6 +187,34 @@ export interface Halt {
   /** The halt resumes by backoff without a person (a transient the release loop met: YouTube processing, a retryable
    *  API failure); never emailed, counted by `resumesSince` like a timeout. */
   retryable?: boolean;
+  /** A waiting halt's earliest resume (ISO): a usage limit's reset plus a minute. `dueResumes` leaves the halt alone
+   *  until then and its resumes do not count toward the backoff. */
+  notBefore?: string;
+  /** The machine's condition the halt waits on (a usage limit, a rate limit, an unreachable API), as classified. */
+  cause?: AgentCause;
+}
+
+/** The causes a run waits out rather than counts as a failed attempt: the machine's condition, not the story's. */
+export const WAITING_CAUSES = ['usage-limit', 'rate-limit', 'api-unreachable'] as const;
+export const isWaiting = (c: AgentCause | null | undefined): c is AgentCause =>
+  !!c && (WAITING_CAUSES as readonly string[]).includes(c.cause);
+const WAITING_WORDS: Record<string, string> = {
+  'usage-limit': 'the usage limit is reached',
+  'rate-limit': 'the API rate limit was hit',
+  'api-unreachable': 'the API could not be reached',
+};
+/** A minute past a usage limit's reset: the resume never races the reset. */
+export const RESET_MARGIN_MS = 60_000;
+/** The retryable halt's `why` and `notBefore` for a waiting cause met at `at` (epoch ms) by `step`: a usage limit
+ *  whose reset is read and after `at` sets `notBefore`; anything else resumes by the backoff array. */
+export function waitingHalt(c: AgentCause, at: number, step: string): { why: string; notBefore?: string } {
+  const reset = c.cause === 'usage-limit' && c.resetsAtIso ? Date.parse(c.resetsAtIso) : NaN;
+  const notBefore = reset > at ? new Date(reset + RESET_MARGIN_MS).toISOString() : undefined;
+  const printed = c.cause === 'usage-limit' && c.resetsAt ? ` (resets ${c.resetsAt})` : '';
+  return {
+    why: `${WAITING_WORDS[c.cause] ?? c.cause}${printed} at ${step}; the run resumes ${notBefore ? `after ${notBefore}` : 'by backoff'}`,
+    ...(notBefore && { notBefore }),
+  };
 }
 
 export function writeHalt(dir: string, h: Halt): void {
