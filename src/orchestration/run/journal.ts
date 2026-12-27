@@ -1,10 +1,21 @@
 // The runner's own record of a story run, under the story's gitignored run/ folder: one journal line per step
 // attempt, the current halt (if any), and the halt kinds the runner adds beside the board's HALT_KINDS. Operational
 // state only: nothing here decides a workflow stage (the board re-derives that from the artifacts).
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, readJson, scriptDir, topicDir, writeJsonAtomic } from '../../shared/io';
 import type { ModelUsage } from './agent';
+import type { AgentCause } from './agent-cause';
+import type { ReviewRecord } from './review-outcome';
 
 export const RUN_DIR = 'run';
 /** A topic run's operational folder: topics/<topic>/work/run/ (the runner's markers and journal; gitignored with work/). */
@@ -52,6 +63,10 @@ export interface JournalEntry {
   apiMs?: number;
   rounds?: number;
   overCap?: boolean;
+  /** Why the step's last agent attempt failed, when the classifier (agent-cause.ts) names a cause. */
+  cause?: AgentCause;
+  /** A review step's outcome (review-outcome.ts), added to its line once the next answer shows it (ticket 0714). */
+  review?: ReviewRecord;
 }
 
 /** Appends one line and returns its 1-based line number (the key of the step's attempt records). */
@@ -60,6 +75,23 @@ export function appendJournal(dir: string, e: JournalEntry): number {
   const line = nextLine(dir);
   appendFileSync(join(dir, JOURNAL), JSON.stringify(e) + '\n');
   return line;
+}
+/** Adds `review` to the entry on 1-based line `line`, rewriting the journal atomically; every line keeps its number
+ *  (the attempt records are keyed by it). A line that is not there, or not JSON, is left as it is. */
+export function annotateJournal(dir: string, line: number, review: ReviewRecord): void {
+  const p = join(dir, JOURNAL);
+  if (!existsSync(p)) return;
+  const raw = readFileSync(p, 'utf8').split('\n');
+  let n = 0;
+  const i = raw.findIndex((l) => l.trim() && ++n === line);
+  if (i < 0) return;
+  try {
+    raw[i] = JSON.stringify({ ...(JSON.parse(raw[i]) as JournalEntry), review });
+  } catch {
+    return;
+  }
+  writeFileSync(`${p}.tmp`, raw.join('\n'));
+  renameSync(`${p}.tmp`, p);
 }
 /** The line number the next appended entry gets. */
 export function nextLine(dir: string): number {
@@ -104,6 +136,9 @@ export interface AttemptRecord {
   /** The run that made the attempt: part of the file name, so a crash and a resume that reach the same journal
    *  line keep both records (absent on records written before it). */
   runId?: string;
+  /** Why a failed attempt ended, when it was a lapsed login, a limit (a usage limit with its reset) or an
+   *  unreachable API (agent-cause.ts); absent on a successful attempt and on an ordinary failure. Never stderr. */
+  cause?: AgentCause;
 }
 export const ATTEMPTS_DIR = 'agents';
 export const attemptPath = (dir: string, line: number, round: number, runId?: string) =>
@@ -163,6 +198,7 @@ export const RUN_HALT_KINDS = [
   'request-expired',
   'deploy-timeout',
   'needs-person',
+  'agent-blocked',
 ] as const;
 export type RunHaltKind = (typeof RUN_HALT_KINDS)[number];
 

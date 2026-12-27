@@ -14,6 +14,7 @@ import { FakeMailer } from './fake-mailer';
 import { ARTICLE_FILES, type ArticleRelease, loadArticleRequest } from '../../src/modules/article';
 import { MLM } from '../script-helpers';
 import { articleWork } from '../../src/orchestration/run/article-work';
+import { execStep } from '../../src/orchestration/run/steps';
 import { renderCorrectionRequest } from '../../src/orchestration/run/requests';
 import { readAttempts, readHalt, readJournal, runDir } from '../../src/orchestration/run/journal';
 import { type Fixture, cliRoot, syntheticProduction } from '../production-helpers';
@@ -130,8 +131,9 @@ function staged(opts: { revised: string | null; reaffirm?: boolean; validation?:
       ? [process.execPath, [FAKE_ARTICLE, ...args]]
       : cliArgv(cli, args);
   const mail = new FakeMailer(f.root);
-  const run = (over: { stories?: string[] | undefined; a?: typeof a } = {}) =>
+  const run = (over: { stories?: string[] | undefined; a?: typeof a; exec?: typeof execStep } = {}) =>
     articleWork(f.topic, over.a ?? a, {
+      ...(over.exec && { exec: over.exec }),
       now: () => T0,
       mail,
       env,
@@ -143,7 +145,12 @@ function staged(opts: { revised: string | null; reaffirm?: boolean; validation?:
     });
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
   const releaseNow = () => readJson<ArticleRelease>(join(f.dir, ARTICLE_FILES.release))!;
-  return { f, mail, run, calls, releaseNow };
+  /** The article reviews' `review` records, in journal order (ticket 0714). */
+  const reviews = () =>
+    readJournal(runDir(f.topic, f.story, f.root))
+      .filter((e) => /article-review\.md/.test(e.step))
+      .map((e) => e.review);
+  return { f, mail, run, calls, releaseNow, reviews, config };
 }
 
 describe('articleWork (criterion 10)', () => {
@@ -158,6 +165,8 @@ describe('articleWork (criterion 10)', () => {
     expect(c.releaseNow().history.at(-1)).toMatchObject({ reaffirmed: true, approvedBy: 'automated: maintenance m1' });
     expect(loadArticleRequest(c.f.topic, c.f.story, c.f.root)).toBeNull();
     expect(c.mail.sent).toEqual([]);
+    // ticket 0714: the reaffirm review is passed by the reaffirm that followed it
+    expect(c.reviews()).toEqual([{ brief: 'article-review.md', outcome: 'passed', sameModel: true }]);
   }, 180_000);
 
   it('a revision on a cited claim the text cannot stand: writer, reviewer, validate, then a correction request mailed with the sentences before and after; nothing released', async () => {
@@ -179,6 +188,8 @@ describe('articleWork (criterion 10)', () => {
     expect(m.text).toMatch(/Reply OK to release the correction/);
     expect(req.messageId).toBe(m.messageId);
     expect(c.releaseNow().revision).toBe(1); // not released: a person decides
+    // ticket 0714: the reaffirm review went back to the writer; the correction review passed (validate, the request)
+    expect(c.reviews().map((x) => x?.outcome)).toEqual(['sent-back', 'passed']);
     // M3: the writer and the reviewer lines carry their usage; their attempts sit under the journal lines
     const prompts = readJournal(runDir(c.f.topic, c.f.story, c.f.root)).filter((e) => e.kind === 'prompt');
     expect(prompts.length).toBeGreaterThanOrEqual(2);
@@ -250,6 +261,22 @@ describe('articleWork (criterion 10)', () => {
     expect(readHalt(runDir(c.f.topic, c.f.story, c.f.root))?.kind).toBe('budget');
     expect(readHalt(runDir(c.f.topic, c.f.story, c.f.root))?.why).toMatch(/week 199\.80 of 200 USD/);
     expect(readJournal(runDir(c.f.topic, c.f.story, c.f.root)).filter((e) => e.kind === 'prompt')).toHaveLength(0);
+  }, 180_000);
+
+  it('a correction review whose validate then fails is unknown (ticket 0714)', async () => {
+    const c = staged({ revised: MLM, reaffirm: false });
+    const r = await c.run({
+      exec: async (aa, step, ctx) => {
+        const out = await execStep(aa, step, ctx);
+        // the correction reviewer passed its own check; the pass's validate after it fails
+        if (/article-review\.md[\s\S]*Mode: correction/.test(step.text))
+          writeFileSync(c.config, JSON.stringify({ validation: 'blocked' }));
+        return out;
+      },
+    });
+    expect(r.actions.join('\n')).toMatch(/does not pass yet/);
+    expect(loadArticleRequest(c.f.topic, c.f.story, c.f.root)).toBeNull();
+    expect(c.reviews().map((x) => x?.outcome)).toEqual(['sent-back', 'unknown']);
   }, 180_000);
 
   it('a correction that keeps failing validation halts awaiting-person after three revisions', async () => {

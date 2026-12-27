@@ -3,6 +3,7 @@
 // never believes the agent's text: the board and the validators decide what happened. Spec §4.3 and §4.6.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import type { AgentRole, Automation } from '../../shared/automation';
+import { redact } from '../../shared/redact';
 import { killTree } from './proc';
 import { deniedFor, grantFor, type RoleGrant, type Subject } from './roles';
 
@@ -52,6 +53,9 @@ export interface AgentResult extends AgentUsage {
    *  overshoot), so a reported cost above it is `overCap` and recorded, never clipped. */
   budgetUsd: number;
   overCap: boolean;
+  /** The end of what the CLI wrote on stderr: the whole of it redacted, then its last `STDERR_TAIL` characters
+   *  (empty when there was none). Free text for the cause classifier (agent-cause.ts), never recorded. */
+  stderrTail: string;
 }
 
 export const UNATTENDED =
@@ -63,7 +67,7 @@ export const UNATTENDED =
 /** The one list of variables an agent or a child CLI receives from the runner's environment: exact names, matched
  *  case-insensitively (Windows reports `Path`), never a prefix or a pattern. Anything not named here is absent, so a
  *  new secret in `.env` reaches no agent and no child until someone names it. No credential belongs here: a child's
- *  secrets come back by verb (`FAMILY` in steps.ts), an agent gets none (`claude` finds its login in the profile). */
+ *  secrets come back by verb (`FAMILY` in steps.ts), an agent gets only `AGENT_TOKEN` (agentEnv). */
 export const ENV_BASE: readonly string[] = [
   // Windows system and profile: node, npm and claude cannot start or find the user's folders without them
   'SystemRoot',
@@ -139,9 +143,20 @@ export function baseEnv(env: NodeJS.ProcessEnv, also?: RegExp): NodeJS.ProcessEn
   return out;
 }
 
+/** The one credential an agent gets: an unattended `claude` under `--setting-sources project` has no other login. */
+export const AGENT_TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
+/** The key families `secretsOf` (notify.ts) redacts, plus the agent's token; read here because notify.ts imports the
+ *  runner, which imports this file. */
+export const REDACTED_KEY = new RegExp(`^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_|${AGENT_TOKEN}$)`);
+const STDERR_TAIL = 4000;
+
 /** The claude argv, pure: print mode, JSON result, the role's model and effort, the budget, dontAsk with the role's
  *  Edit rules and fixed verbs allowed and the machinery denied, project settings only. Never acceptEdits, never
- *  --dangerously-skip-permissions, never a Write(...) rule (Edit rules gate Write; Write rules never match). */
+ *  --dangerously-skip-permissions, never a Write(...) rule (Edit rules gate Write; Write rules never match).
+ *  Reading is the working copy only: never a bare `Read`, `Glob` or `Grep` (a bare name is what pre-approves paths
+ *  outside the working directory; under dontAsk a read outside it is then auto-denied), one `Read(./**)` anchored at
+ *  the cwd, and no `Glob(...)` or `Grep(...)` rule (they never match: `Read(...)` rules govern all three tools).
+ *  `npm run probe:agent-read` proves it against the real CLI. */
 export function agentArgs(a: Automation, r: AgentRequest, g: RoleGrant = grantFor(r.role, r.subject)): string[] {
   return [
     '-p',
@@ -160,9 +175,7 @@ export function agentArgs(a: Automation, r: AgentRequest, g: RoleGrant = grantFo
     '--setting-sources',
     'project',
     '--allowedTools',
-    'Read',
-    'Glob',
-    'Grep',
+    'Read(./**)',
     ...(g.web ? ['WebSearch', 'WebFetch'] : []),
     ...g.writable.map((p) => `Edit(${p})`),
     ...g.shell,
@@ -173,10 +186,11 @@ export function agentArgs(a: Automation, r: AgentRequest, g: RoleGrant = grantFo
   ];
 }
 
-/** The agent's environment: the names in ENV_BASE and nothing else (no secret family, no unknown variable), then CI
- *  and VK_AGENT set and the grant named for the project hook. */
+/** The agent's environment: the names in ENV_BASE and AGENT_TOKEN, nothing else (no secret family, no unknown
+ *  variable), then CI and VK_AGENT set and the grant named for the project hook. */
 export function agentEnv(env: NodeJS.ProcessEnv, g: RoleGrant): NodeJS.ProcessEnv {
   const out = baseEnv(env);
+  if (env[AGENT_TOKEN]) out[AGENT_TOKEN] = env[AGENT_TOKEN];
   out.CI = '1';
   out.VK_AGENT = '1';
   out.VK_NO_DOTENV = '1'; // a verb the agent runs itself (video check, frames) must not reload .env
@@ -266,6 +280,8 @@ export async function runAgent(
   const [cmd, ...pre] = a.agents.command.split(' ').filter(Boolean);
   const spawn = deps.spawn ?? nodeSpawn;
   const t0 = Date.now();
+  const parentEnv = deps.env ?? process.env;
+  const secrets = Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) ? [v] : []));
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -273,7 +289,7 @@ export async function runAgent(
     let settled = false;
     const child: ChildProcess = spawn(cmd, [...pre, ...agentArgs(a, r, g)], {
       cwd: r.cwd,
-      env: agentEnv(deps.env ?? process.env, g),
+      env: agentEnv(parentEnv, g),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       detached: process.platform !== 'win32',
@@ -304,6 +320,7 @@ export async function runAgent(
         modelRequested: a.agents.models[r.role],
         budgetUsd: r.budgetUsd,
         overCap: costUsd > r.budgetUsd,
+        stderrTail: redact(stderr, secrets).slice(-STDERR_TAIL),
       };
       if (timedOut) return resolve({ ...base, ok: false, error: 'timeout' });
       if (spawnError) return resolve({ ...base, ok: false, error: spawnError });

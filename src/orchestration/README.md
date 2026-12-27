@@ -16,6 +16,7 @@ The modules and their rules: `src/modules/README.md`.
 | file (`src/orchestration/`)                                                                                                       | what it is                                                                                                   |
 | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `production.ts`, `board.ts`, `index.ts`                                                                                           | the board: derived stage, next step, halt kind, column; the one door the website reads through               |
+| `halt-cause.ts`                                                                                                                   | the cause class of every halt kind (person, recoverable, defect, external, unknown), one table               |
 | `research.ts`                                                                                                                     | `topicNext`: the research board of a topic                                                                   |
 | `run/runner.ts`, `steps.ts`, `agent.ts`, `roles.ts`, `guard.ts`, `proc.ts`                                                        | phase 0: the story runner, one step, `claude -p`, the role grants, the tree guard, process liveness and kill |
 | `run/journal.ts`, `lock.ts`, `status.ts`, `usage.ts`, `live.ts`                                                                   | the run's operational state and its read side (status rows, attempts, rollups, estimates, the live view)     |
@@ -34,7 +35,9 @@ plus its verb's secrets, nothing else; a `prompt` step
 is a budgeted `claude -p` agent under its role's grant, `agent.ts` and `roles.ts`, followed by the brief's validator,
 whose findings go back to the same session for `runs.validationRounds` rounds), journals every attempt
 (`journal.ts`: `run/journal.jsonl`, one line per step attempt; `halt.json`; the lock in `lock.ts` with the child's pid
-and step), halts with a kind and an unblock (`RUN_HALT_KINDS` beside the board's `HALT_KINDS`: `budget`, `timeout`,
+and step; a reviewer's line gains `review: { brief, outcome, sameModel? }`, `passed`, `sent-back` or `unknown`, read
+by `run/review-outcome.ts` from the next answer that is not only checks, the ledger or the batch, never a review file:
+the story runner, the topic runner, the discovery record and the article pass, ticket 0714), halts with a kind and an unblock (`RUN_HALT_KINDS` beside the board's `HALT_KINDS`: `budget`, `timeout`,
 `no-progress`, `unexpected-edit`, `forbidden-flag`, `git`, ...), and finishes by validating and committing on
 `git.commitOn`'s branch (or leaves the tree with `--no-commit`). The tree guard (`guard.ts`) snapshots the tree before
 the first step and after every guard, reverts writes outside the role's files, restores held untracked files and
@@ -56,7 +59,8 @@ retryable failure resumes by backoff, a person's step halts `awaiting-person`.
 ## Phase 1: the control plane and the work plane
 
 `run/tick.ts` is the scheduled short pass (preflight in `preflight.ts`, the outbox and halt emails in `notify.ts`,
-the digest in `digest.ts`, resume decisions and stuck detection in `resume.ts`, what is due in `schedule.ts`);
+the digest in `digest.ts`, whose "Halts by cause" section (`tallyHalts`, ticket 0712) counts the 7 days' journaled
+halts per `haltCause` class as `n of m`, a halt rewritten by a failed resume counted once, and whose "Reviewers" section (`reviewRollup` in `usage.ts`, ticket 0715) prints each reviewer brief's send-back rate per model version over all history as `n of m` (`not judged` under `MIN_REVIEWS` recorded; an `unknown` or missing outcome is `not recorded`; informational, gating nothing), resume decisions and stuck detection in `resume.ts`, what is due in `schedule.ts`);
 `run/work.ts` runs one due long job (in order: a launch, a resume, a release loop, the production pick in `pick.ts`,
 a discovery, a topic run, a scan) and exits; the scheduled task is `work --job launch` with "Do not start a new
 instance", so no agent-written code runs unattended; `run/view.ts` is the admin tab's model. The tick commits what
@@ -64,7 +68,13 @@ each of its own verbs writes as the verb returns (`committing`, `ownedFiles` in 
 verb, the proposal for a topic decision, the article files and the public record for a correction, the post record;
 only on `main`, never a file that was dirty before, that a live run or a pending launch owns; the files are named
 `writing` in the tick's lock while the verb runs; a failing commit unstages and stops the rest of the pass). A story
-with a live run (`storyRunLive` in `lock.ts`: its own or a Short's) is left alone by the inbox and the due step. Everything stays off until `automation.json` turns it on; the scheduler commands are printed, never
+with a live run (`storyRunLive` in `lock.ts`: its own or a Short's) is left alone by the inbox and the due step. The
+agent block (`run/agent-block.ts`, ticket 0710): a story run, a release loop's agent or a topic run whose agent meets
+a lapsed login or a usage limit with a reset more than 12 hours away or unread (`agent-cause.ts`) writes
+`.automation/agent-block.json` once (first writer wins) and halts `agent-blocked` at once; while it stands `nextJob`
+offers only launches, the preflight names it in place of its generic Claude sentence (so the `preflight` halt and its
+one mail carry it), `status` prints it first, and the halt is neither mailed, stuck nor due; the tick deletes it on a
+`pong` or a passed reset, and the stories it halted are due again (`unblocked`), a topic run as a topic job. Everything stays off until `automation.json` turns it on; the scheduler commands are printed, never
 created. Mail is the mail module's (`src/modules/mail/`): orchestration decides what to send and when, and reaches the mailbox only through the `Mailer` seam (`run/mailer.ts`, the module's CLI as a child; `FakeMailer` in tests).
 
 ## Phase 3: approval by reply, publication and launch
@@ -165,7 +175,9 @@ person's `disagree` marks as what not to raise; `digest.ts` prints the shadow ag
 
 `run/usage.ts` is the read side of spend: the **attempt** (one `claude -p` call, recorded by `steps.ts` under
 `run/agents/<journal line>-<round>.json` with the alias asked for, every model version used with its tokens and cost,
-turns, api time, the cap and whether the cost overshot it; never the prompt or the reply) is the unit; `attempts()`
+turns, api time, the cap and whether the cost overshot it, and the cause when the attempt ended on a limit, a lapsed
+login or an unreachable API (`run/agent-cause.ts`, a pure classifier; the step's journal line carries it too and
+nothing acts on it yet); never the prompt or the reply) is the unit; `attempts()`
 lists every one once (records, older journal lines as unknown model, discovery records), `rollups()` sums per run,
 story, topic and week beside `budget.json` (the gap named), `estimate()` is the median of a role on one model version
 over five or more completed single-model attempts, informational only. `run/live.ts` is the live view the admin page

@@ -11,6 +11,7 @@ import { alive as pidAlive, killTree } from './proc';
 import { type DueResume, isoWeek, updateSchedule } from './schedule';
 import { type StatusRow, statusOf } from './status';
 import { isFixtureTopic } from '../../config/site';
+import { standingBlock } from './agent-block';
 
 const RETRYABLE_ERROR = /No audio was received|truncated|ECONN|ETIMEDOUT|Session closed|bringToFront/;
 
@@ -31,6 +32,15 @@ export function resumesSince(dir: string, h: Pick<Halt, 'kind'>): number {
     else if (e.kind === 'resume') n++;
   }
   return n;
+}
+
+/** The next automatic retry of a retryable halt by the configured backoff, or null (a person's halt, or retries spent). */
+export function nextRetry(a: Automation, dir: string, h: Halt): string | null {
+  if (!retryable(h)) return null;
+  const attempt = resumesSince(dir, h);
+  const backoff = a.runs.retryBackoffMinutes;
+  if (attempt >= backoff.length) return null;
+  return new Date(Date.parse(h.at) + backoff[attempt] * 60_000).toISOString();
 }
 
 /** When the output this story id names went live, or null when it is not live now: the main output, or a Short's own.
@@ -120,7 +130,9 @@ export interface ResumeDeps {
   alive?: (pid: number) => boolean;
 }
 
-/** The halted stories due to run again, and the `retries-spent` rewrites the tick makes on the way. */
+/** The halted stories due to run again, and the `retries-spent` rewrites the tick makes on the way. A topic run (the
+ *  row `research`) is never a story resume: it comes back as a topic job (`topicJobs` in work.ts) or waits for a person;
+ *  only its `retries-spent` rewrite happens here. */
 export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): DueResume[] {
   const now = deps.now ?? Date.now;
   const ask = deps.ask ?? boardNext;
@@ -128,11 +140,18 @@ export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): D
   const at = new Date(now()).toISOString();
   const due: DueResume[] = [];
   const decisions = loadDecisions(root);
+  const blocked = standingBlock(root, now()) !== null;
   for (const r of rows) {
     if (r.state !== 'halted' || !r.halt) continue;
     if (isFixtureTopic(r.topic)) continue; // the fixture is excluded from every automatic selection (spec 5.8)
     if (decisions[`${r.topic}/${r.storyId}`]?.decision === 'parked') continue; // a person said leave it alone
     const h = r.halt;
+    const topicRun = r.storyId === 'research';
+    if (h.kind === 'agent-blocked') {
+      // the machine-wide block's, not the story's: due once it lifts
+      if (!blocked && !topicRun) due.push({ topic: r.topic, storyId: r.storyId, why: 'unblocked', at });
+      continue;
+    }
     if (retryable(h)) {
       const attempt = resumesSince(r.dir, h);
       const backoff = a.runs.retryBackoffMinutes;
@@ -149,10 +168,11 @@ export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): D
         });
         continue;
       }
-      if (now() - Date.parse(h.at) >= backoff[attempt] * 60_000)
+      if (!topicRun && now() - Date.parse(h.at) >= backoff[attempt] * 60_000)
         due.push({ topic: r.topic, storyId: r.storyId, why: 'backoff', at });
       continue;
     }
+    if (topicRun) continue;
     if (h.kind === 'budget') {
       if (isoWeek(now()) > isoWeek(Date.parse(h.at)))
         due.push({ topic: r.topic, storyId: r.storyId, why: 'week-rolled', at });
@@ -189,7 +209,13 @@ export function stuckRows(
   const stuck: StatusRow[] = [];
   const killed: StatusRow[] = [];
   for (const r of rows) {
-    if (r.state === 'halted' && r.halt && !retryable(r.halt) && now() - Date.parse(r.halt.at) >= limit) {
+    if (
+      r.state === 'halted' &&
+      r.halt &&
+      r.halt.kind !== 'agent-blocked' &&
+      !retryable(r.halt) &&
+      now() - Date.parse(r.halt.at) >= limit
+    ) {
       const b = ask(r.topic, r.storyId, root);
       if (b.stage === r.halt.board.stage && b.next === r.halt.board.next) stuck.push(r);
     }

@@ -1,7 +1,8 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 // `unit` is `npm test` (and so `npm run validate` and CI); `browser` drives real browsers against the built site and
-// runs only through `npm run test:browser` / `npm run quality` (.claude/skills/web-quality/SKILL.md).
+// runs only through `npm run test:browser` / `npm run quality` (.claude/skills/web-quality/SKILL.md); `probe` spawns
+// the real `claude` (money, a login) and runs only through `npm run probe:agent-read`, by hand, never in CI.
 export default defineConfig({
   test: {
     projects: [
@@ -9,7 +10,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['tests/**/*.test.ts', 'src/modules/**/tests/**/*.test.ts'],
-          exclude: [...configDefaults.exclude, 'tests/browser/**'],
+          exclude: [...configDefaults.exclude, 'tests/browser/**', 'tests/probe/**'],
           // The unit suite runs the repo's CLIs (board, publish, packaging, final) as real processes beside the
           // fixture-copying tests; vitest's 5 s default was the budget of an in-process suite and times out
           // healthy tests under that load. 30 s still catches a hang; no assertion depends on the timeout.
@@ -31,6 +32,13 @@ export default defineConfig({
           testTimeout: 120_000,
           hookTimeout: 180_000,
           fileParallelism: false,
+        },
+      },
+      {
+        test: {
+          name: 'probe',
+          include: ['tests/probe/**/*.test.ts'],
+          testTimeout: 200_000,
         },
       },
     ],

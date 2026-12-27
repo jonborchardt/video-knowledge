@@ -39,6 +39,7 @@ import {
 } from './journal';
 import { type Lock, acquire, heartbeat, release, setChild } from './lock';
 import { killTree } from './proc';
+import { blockHalt } from './agent-block';
 import { type RoleGrant, grantFor } from './roles';
 import { type RunResult, addSpend, isoWeek, runValidate, weekSpend } from './runner';
 import { claimEdit, claimedBy } from '../../modules/topic-discovery';
@@ -52,6 +53,7 @@ import {
   roleOf,
   validatorFor,
 } from './steps';
+import { annotateReview, classifyReview, reviewBriefOf } from './review-outcome';
 
 export interface TopicRunOptions {
   root?: string;
@@ -231,11 +233,18 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
   let preLeft: string[] = [];
   let handLeft: string[] = [];
   const approver = `automated: topic run ${runId}`;
+  /** The stories review's lines, waiting for the first answer that is not only checks (ticket 0714). */
+  let pendingReviews: { line: number; brief: string }[] = [];
+  const flushReviews = () => {
+    for (const p of pendingReviews) annotateReview(dir, p.line, p.brief, 'unknown', a);
+    pendingReviews = [];
+  };
 
   const halt = (kind: RunHaltKind, why: string, unblock: Halt['unblock'], n: TopicNext): RunResult => {
     const h: Halt = { kind, stage: n.stage, why, unblock, at: stamp(), runId, board: { stage: n.stage, next: n.next } };
     writeHalt(dir, h);
     journal({ stage: n.stage, next: n.next, step: kind, kind: 'halt', attempt, error: why });
+    flushReviews();
     clearInterval(beat);
     release(dir, lock);
     return { outcome: 'halted', stage: n.stage, halt: h, iterations, costUsd: cost };
@@ -339,6 +348,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
             ].join('; ')
           : undefined,
     });
+    flushReviews();
     clearInterval(beat);
     release(dir, lock);
     return { outcome: 'done', stage: n.stage, halt: null, iterations, costUsd: cost };
@@ -391,7 +401,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
       return `topic ${spent.toFixed(2)} of ${a.agents.budgetUsd.perTopic} USD, week ${weekSpend(root, week).toFixed(2)} of ${a.agents.budgetUsd.perWeek} USD; the next agent may cost ${perAgent}`;
     return null;
   };
-  const record = (n: TopicNext, step: Step, out: StepOutcome, tries: number) =>
+  const record = (n: TopicNext, step: Step, out: StepOutcome, tries: number): number =>
     journal({
       stage: n.stage,
       next: n.next,
@@ -454,6 +464,12 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
     for (; iterations < a.runs.loopCap; iterations++) {
       const n = ask(topic, root, { a });
       lastNext = n;
+      // a pending review is decided by the first answer that is not only checks; any topic halt is a person's
+      pendingReviews = pendingReviews.filter((p) => {
+        const outcome = classifyReview(p.brief, n, () => true);
+        if (outcome) annotateReview(dir, p.line, p.brief, outcome, a);
+        return !outcome;
+      });
       if (n.done) return finish(n);
       if (n.halt)
         return halt(
@@ -550,9 +566,17 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
             results.forEach((out, k) => {
               cost += out.costUsd;
               if (out.costUsd) addSpend(root, isoWeek(new Date(now())), out.costUsd);
-              record(n, slice[k], out, 1);
+              const line = record(n, slice[k], out, 1);
+              const brief = reviewBriefOf(slice[k]);
+              if (brief) pendingReviews.push({ line, brief });
             });
             outs.push(...results);
+            // a lapsed login or a far-off limit fails every agent alike: one record, one halt, no further slice
+            if (!results.some((x) => x.guardFailed))
+              for (const out of results) {
+                const b = blockHalt(root, out, now());
+                if (b) return halt('agent-blocked', b.why, b.unblock, n);
+              }
           }
           const guarded = outs.find((x) => x.guardFailed);
           if (guarded)

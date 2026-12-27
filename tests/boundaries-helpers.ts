@@ -133,6 +133,7 @@ export type BoundariesConfig = {
   capabilities: Record<string, string>;
   browserSafe: string[];
   selfContained?: string[];
+  importedByNone?: string[];
   layoutOwner: string;
   readApi: Record<string, string[]>;
   edges: Edge[];
@@ -197,6 +198,14 @@ function selfContained({ f, to, cfg }: Ctx): Violation | null {
   return isRepoFile(to) && !to.startsWith(base) ? { from: f.path, to, rule: 'self-contained' } : null;
 }
 
+// A capability nothing outside it imports (the audience module: its numbers never reach the board, a stage or the
+// site), whatever the importer, orchestration included: never allowlistable.
+function importedByNone({ f, to, cfg, fromCap, toCap }: Ctx): Violation | null {
+  return isRepoFile(to) && toCap && toCap !== fromCap && (cfg.importedByNone ?? []).includes(toCap)
+    ? { from: f.path, to, rule: 'imported-by-none' }
+    : null;
+}
+
 function unmappedTarget({ f, to, toCap }: Ctx): Violation | null {
   return isRepoFile(to) && !toCap ? { from: f.path, to, rule: 'unmapped' } : null;
 }
@@ -228,6 +237,7 @@ export function violations(files: FileRecord[], cfg: BoundariesConfig): Violatio
         orchestrationImportsInternal,
         browserSafe,
         selfContained,
+        importedByNone,
       ]
         .map((rule) => rule(c))
         .filter((v): v is Violation => v !== null);
@@ -244,7 +254,7 @@ export function violations(files: FileRecord[], cfg: BoundariesConfig): Violatio
   return out;
 }
 
-const NEVER_ALLOWED = ['unmapped', 'read-api-cycle', 'self-contained'];
+const NEVER_ALLOWED = ['unmapped', 'read-api-cycle', 'self-contained', 'imported-by-none'];
 
 export function check(found: Violation[], allow: Edge[]): { unexpected: Violation[]; stale: Edge[] } {
   const listed = (v: Violation) => allow.some((a) => a.from === v.from && a.to === v.to);
