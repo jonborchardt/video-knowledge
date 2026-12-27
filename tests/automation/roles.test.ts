@@ -69,6 +69,9 @@ describe('roles (the agent permission table, as code)', () => {
         'Read(.env)',
         'Read(.env.*)',
         'Read(.secrets/**)',
+        'Read(topics/**/run/**)',
+        'Read(.automation/**)',
+        'Read(.git/**)',
         'Edit(package.json)',
         'Edit(.claude/**)',
         'Edit(automation.json)',
@@ -77,6 +80,31 @@ describe('roles (the agent permission table, as code)', () => {
       ])
         expect(d).toContain(must);
       if (r !== 'graphics') expect(d).toContain('Edit(src/**)');
+      // every machinery denial of the base set stays (ticket 0716 added read rules, removed nothing)
+      for (const f of [
+        'package.json',
+        'package-lock.json',
+        'automation.json',
+        'production.json',
+        'tsconfig*',
+        'astro.config.mjs',
+        'vitest.config.*',
+        'eslint.config.*',
+        '.npmrc',
+        '.gitignore',
+        '.claude/**',
+        '.git/**',
+        '.github/**',
+        'tests/**',
+        'node_modules/**',
+        '.automation/**',
+        'topics/**/run/**',
+        'topics/*/store/**',
+        'brand/**',
+        'public/**',
+        'music/**',
+      ])
+        expect(d).toContain(`Edit(${f})`);
     }
     const g = deniedFor('graphics');
     expect(g).toContain('Edit(src/modules/video/remotion/theme.ts)');

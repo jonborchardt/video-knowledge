@@ -97,7 +97,7 @@ export function launchProblem(topic: string, storyId: string, root = ROOT): stri
   if (main.state.live && notVerified(ledger.outputs[main.id].events)) return unverified(main.id);
   // another story of the topic with a live run writes under the same topic folder: the launch waits for it
   const mine = runDir(topic, storyId, root);
-  const other = aliveLocks(root, alive).find(
+  const other = aliveLocks(root).find(
     (dir) => dir !== mine && dir.replaceAll('\\', '/').includes(`/topics/${topic}/scripts/`),
   );
   if (other) return `${other.replaceAll('\\', '/').split('/').at(-2)} has a live run in this topic: the launch waits`;

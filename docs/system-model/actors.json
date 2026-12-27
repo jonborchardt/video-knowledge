@@ -209,7 +209,8 @@
     }
   ],
   "everyRoleDenied": [
-    "Read(.env), Read(.env.*), Read(.secrets/**)",
+    "any read outside the working copy (the one read rule is Read(./**), never a bare Read, Glob or Grep)",
+    "Read(.env), Read(.env.*), Read(.secrets/**), Read(topics/**/run/**), Read(.automation/**), Read(.git/**)",
     "Edit(package.json), package-lock.json, automation.json, production.json",
     "anything outside its writable list: the tree guard reverts it (unexpected-edit)"
   ],
