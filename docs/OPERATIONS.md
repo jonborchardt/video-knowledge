@@ -145,7 +145,8 @@ corrections, unpublishing and retraction, and every change to a video's visibili
 ## 7. Costs and budgets
 
 Every `claude -p` call is an **attempt** (`run/agents/<journal line>-<round>.json`: the alias asked for, every
-model version used with its tokens and cost, turns, api time, exit, errors; never the prompt or the reply). A step's
+model version used with its tokens and cost, turns, api time, exit, errors, and the cause when the attempt ended on a
+limit, a lapsed login or an unreachable API; never the prompt or the reply). A step's
 journal line sums its attempts; `.automation/budget.json` is written once per attempt and is the gate the runners
 check before each agent (`perRun`, `perTopic`, `perWeek`); `perAgent` is asked of the CLI and can overshoot
 (recorded as `overCap`). The Automation tab shows the week's rollup over the attempts beside `budget.json` and names
