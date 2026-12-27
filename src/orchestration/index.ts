@@ -36,6 +36,8 @@ export {
   type ReviewRounds,
   topicNext,
 } from './research';
+export { type HaltCause, HALT_CAUSE_MEANING, HALT_CAUSE_OF, HALT_CAUSES, haltCause } from './halt-cause';
+export { RUN_HALT_KINDS } from './run/journal';
 export { type StatusRow, statusOf } from './run/status';
 export { type AutomationView, automationView } from './run/view';
 // M3: the live view (what runs now, the owner's list, the activity, the readiness table), read by the admin page and

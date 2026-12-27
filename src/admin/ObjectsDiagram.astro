@@ -6,6 +6,7 @@
 // tables under the diagram give each object's owner, writer, validity and file, then the content graph's view of the
 // same objects (src/modules/website/content-graph.ts).
 import { type Box, cols, edges, moduleCatalog } from './objects';
+import { HALT_CAUSE_MEANING, HALT_CAUSES, haltCause, RUN_HALT_KINDS } from '../orchestration';
 const modules = moduleCatalog();
 const W = 196,
   H = 66,
@@ -81,6 +82,12 @@ const graph = [
   ['dataset', 'data:<topic>/<id>', 'topics/<topic>/data/<id>.json', '/<topic>/data/#<id>'],
   ['tool', 'tool:<id>', 'src/tools/ registry', 'matter page #tool'],
 ];
+// Each halt kind with its cause class, read from src/orchestration/halt-cause.ts.
+const withCause = (kinds: string) =>
+  kinds
+    .split(', ')
+    .map((k) => `${k} (${haltCause(k)})`)
+    .join(', ');
 // The words a person meets on the pages, the board and the ledger, by the object they describe: each row is one
 // closed set of values and what it means. Keep it in step with the type it names.
 const vocab: { obj: string; t: string; file: string; v: [string, string][] }[] = [
@@ -185,26 +192,37 @@ const vocab: { obj: string; t: string; file: string; v: [string, string][] }[] =
   },
   {
     obj: 'Production',
-    t: 'halt kind',
+    t: 'halt kind (cause class)',
     file: 'production.ts (HaltKind)',
-    v: [
-      ['missing, stale', 'run the command the step names'],
-      ['blocking-findings, review-findings, review-pending', 'a writer revises, or a reviewer judges'],
-      ['revision-limit', 'three revisions spent: /produce stops; a person authorises a corrective pass'],
+    v: (
       [
-        'needs-evidence, needs-graphics, graphics-review, render-check, storyboard-blocked',
-        'an evidence agent, a graphics builder, a visual reviewer, or a check to fix',
-      ],
-      [
-        'lock, qa-failed, story-left, published',
-        'the lock refused; QA failed; the story left the list; the video is live, nothing rebuilds it',
-      ],
-      ['no-institution', 'no institution claims the topic: a person adds it to commissions in src/config/site.ts'],
-      [
-        'look-stale',
-        'a packaged build drawn with an older kit or theme: a person runs video final when the video nears publication',
-      ],
-    ],
+        ['missing, stale', 'run the command the step names'],
+        ['blocking-findings, review-findings, review-pending', 'a writer revises, or a reviewer judges'],
+        ['revision-limit', 'three revisions spent: /produce stops; a person authorises a corrective pass'],
+        [
+          'needs-evidence, needs-graphics, graphics-review, render-check, storyboard-blocked',
+          'an evidence agent, a graphics builder, a visual reviewer, or a check to fix',
+        ],
+        [
+          'lock, qa-failed, story-left, published',
+          'the lock refused; QA failed; the story left the list; the video is live, nothing rebuilds it',
+        ],
+        ['no-institution', 'no institution claims the topic: a person adds it to commissions in src/config/site.ts'],
+        [
+          'look-stale',
+          'a packaged build drawn with an older kit or theme: a person runs video final when the video nears publication',
+        ],
+      ] as [string, string][]
+    ).map(([k, m]): [string, string] => [withCause(k), m]),
+  },
+  {
+    obj: 'Run',
+    t: 'halt kind (cause class)',
+    file: 'run/journal.ts (RUN_HALT_KINDS)',
+    v: HALT_CAUSES.flatMap((c): [string, string][] => {
+      const kinds = RUN_HALT_KINDS.filter((k) => haltCause(k) === c);
+      return kinds.length ? [[withCause(kinds.join(', ')), HALT_CAUSE_MEANING[c]]] : [];
+    }),
   },
   {
     obj: 'Board',
