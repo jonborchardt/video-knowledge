@@ -29,7 +29,7 @@ interface Client {
 
 /** The commission's OAuth client and the file under .secrets/ that keeps its keys. Throws one line when no
  *  credentials path variable names a file (the uploader's default `.youtube-token.json` never holds this token). */
-export function analyticsStore(root: string, env: Env, commission?: string): Client {
+function analyticsStore(root: string, env: Env, commission?: string): Client {
   const c = loadCredentials(root, env, { requireToken: false, commission });
   if (!c.store || resolve(c.store) === resolve(join(root, '.youtube-token.json'))) {
     const own = commission ? `${PATH_VAR}_${commission.toUpperCase().replace(/-/g, '_')} or ` : '';
@@ -162,6 +162,9 @@ export function analyticsClient(
     ).catch((e: Error & { status?: number }) => {
       // Only 400 invalid_grant means the stored token was revoked or lapsed (the fix is a fresh consent); anything
       // else, a 401 invalid_client (a wrong or rotated client secret) included, keeps Google's own answer.
+      // The match reads the message text tokenRequest builds (the body's first 200 characters, `error` first in
+      // Google's body), not a parsed body; the auth test pins it. If that message format changes, carry the parsed
+      // `error` on the thrown error and match that instead.
       if (e.status === 400 && /"invalid_grant"/.test(e.message))
         throw new Error(`no token: the stored analytics token was refused (expired or revoked); ${AUTH_HELP}`, {
           cause: e,
