@@ -21,12 +21,16 @@ import {
   nextLine,
   clearHalt,
   type Halt,
+  type HaltExtra,
+  haltFields,
+  isWaiting,
   type JournalEntry,
   readJournal,
   runDir,
   type RunHaltKind,
   writeHalt,
   writeValidateLog,
+  waitingHalt,
 } from './journal';
 import { acquire, aliveLocks, heartbeat, type Lock, release, setChild } from './lock';
 import { alive, killTree } from './proc';
@@ -325,7 +329,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     why: string,
     unblock: Halt['unblock'],
     board: BoardNext,
-    extra: { retryable?: boolean } = {},
+    extra: HaltExtra = {},
   ): RunResult => {
     const h: Halt = {
       kind,
@@ -335,10 +339,19 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       at: stamp(),
       runId,
       board: { stage: board.stage, next: board.next },
-      ...(extra.retryable && { retryable: true }),
+      ...haltFields(extra),
     };
     writeHalt(dir, h);
-    journal({ stage: board.stage, next: board.next, step: kind, kind: 'halt', attempt, error: why });
+    journal({
+      stage: board.stage,
+      next: board.next,
+      step: kind,
+      kind: 'halt',
+      attempt,
+      error: why,
+      ...(extra.cause && { cause: extra.cause }),
+      ...(extra.notBefore && { notBefore: extra.notBefore }),
+    });
     fileRecurringHalt(a, h, { root, dir, env: o.env, timeoutMs: o.orchTimeoutMs, journal });
     flushReviews();
     clearInterval(beat);
@@ -394,6 +407,19 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     return { outcome: 'done', stage: board.stage, halt: null, iterations, costUsd: cost };
   };
   const finish = (board: BoardNext): RunResult => settle(board) ?? close(board);
+  /** An agent that ended on the machine's condition (a usage limit, a rate limit, an unreachable API) is no failed
+   *  attempt: the run stops at once, retryable, and the tick resumes it when the cause can have cleared. */
+  const waited = (out: StepOutcome, step: Step, board: BoardNext): RunResult | null => {
+    if (!isWaiting(out.cause)) return null;
+    const w = waitingHalt(out.cause, now(), step.text);
+    return halt(
+      'step-failed',
+      w.why,
+      { kind: 'run', text: `npm run run -- story ${topic} ${storyId}` },
+      board,
+      w.extra,
+    );
+  };
   /** What the release loop added (the ledger, the Shorts, the manifest): committed on the loop's way out. */
   const commitRelease = (board: BoardNext): RunResult | null => {
     const problem = o.git === 'none' ? null : commit(git, a, topic, storyId, storyRel, 'release');
@@ -484,7 +510,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
         },
         n,
       );
-    const stop = blocked(out, n);
+    const stop = blocked(out, n) ?? waited(out, step, n);
     if (stop) return stop;
     if (step.kind === 'run') {
       const g = hooks.guard('child');
@@ -700,7 +726,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
         const verb = /^npm run \S+ -- (\S+)/.exec(step.text)?.[1] ?? '';
         if (step.kind === 'prompt') {
           // caps and budget before anything is spent
-          const since = sinceFinish(readJournal(dir));
+          // a prompt that ended on a waiting cause was no attempt: it counts toward neither cap
+          const since = sinceFinish(readJournal(dir)).filter((e) => !(e.kind === 'prompt' && isWaiting(e.cause)));
           if (/graphics\.md/.test(step.text))
             for (const sc of scenesOf(step.text)) {
               const used = since.filter(
@@ -781,7 +808,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
             },
             n,
           );
-        const stop = blocked(out, n);
+        const stop = blocked(out, n) ?? waited(out, step, n);
         if (stop) return stop;
         if (step.kind === 'run') {
           const g = hooks.guard('child');

@@ -5,7 +5,7 @@ import type { Automation } from '../../shared/automation';
 import { ROOT, shortOf } from '../../shared/io';
 import { decidedOk, loadLedger, openOutput } from '../../modules/publishing';
 import { boardNext, loadDecisions } from '../production';
-import { type Halt, appendJournal, clearHalt, readJournal, writeHalt } from './journal';
+import { type Halt, type JournalEntry, appendJournal, clearHalt, isWaiting, readJournal, writeHalt } from './journal';
 import { readLock, release } from './lock';
 import { alive as pidAlive, killTree } from './proc';
 import { type DueResume, isoWeek, updateSchedule } from './schedule';
@@ -24,19 +24,43 @@ export function retryable(h: Pick<Halt, 'kind' | 'why'> & { retryable?: boolean 
 }
 
 /** How many times the story was resumed into the same kind of halt: every failed resume rewrites the halt with a new
- *  `at`, so the count runs from the last finish, or the last halt of another kind, to now. */
+ *  `at`, so the count runs from the last finish, or the last halt of another kind, to now. A halt that waited for a
+ *  usage limit's reset (its line carries `notBefore`) starts the count again, and the resume after it is not counted:
+ *  waiting for a reset is no retry. */
 export function resumesSince(dir: string, h: Pick<Halt, 'kind'>): number {
   let n = 0;
+  let afterReset = false;
   for (const e of readJournal(dir)) {
-    if (e.kind === 'finish' || (e.kind === 'halt' && e.step !== h.kind)) n = 0;
-    else if (e.kind === 'resume') n++;
+    if (e.kind === 'finish') {
+      n = 0;
+      afterReset = false;
+    } else if (e.kind === 'halt') {
+      if (e.step !== h.kind || e.notBefore) n = 0;
+      afterReset = !!e.notBefore;
+    } else if (e.kind === 'resume' && !afterReset) n++;
   }
   return n;
 }
 
-/** The next automatic retry of a retryable halt by the configured backoff, or null (a person's halt, or retries spent). */
+/** Waiting on limits has one bound: past it the halt is a person's. */
+const WAIT_BOUND_HOURS = 12;
+/** When the story began waiting on the machine's condition, in a row, or null: the first halt line with a waiting
+ *  cause after the last finish, the last halt line without one, and the last prompt that did not end on one. */
+function waitingSince(entries: JournalEntry[]): string | null {
+  let since: string | null = null;
+  for (const e of entries) {
+    if (e.kind === 'finish') since = null;
+    else if (e.kind === 'halt') since = isWaiting(e.cause) ? (since ?? e.at) : null;
+    else if (e.kind === 'prompt' && !isWaiting(e.cause)) since = null;
+  }
+  return since;
+}
+
+/** The next automatic retry of a retryable halt: a usage limit's `notBefore`, else by the configured backoff; null for
+ *  a person's halt, or retries spent. */
 export function nextRetry(a: Automation, dir: string, h: Halt): string | null {
   if (!retryable(h)) return null;
+  if (h.notBefore) return h.notBefore;
   const attempt = resumesSince(dir, h);
   const backoff = a.runs.retryBackoffMinutes;
   if (attempt >= backoff.length) return null;
@@ -153,22 +177,30 @@ export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): D
       continue;
     }
     if (retryable(h)) {
-      const attempt = resumesSince(r.dir, h);
-      const backoff = a.runs.retryBackoffMinutes;
-      if (attempt >= backoff.length) {
-        // written once, without the retryable flag: one halt key, one mail, a date that stays put
+      // written once, without the retryable flag or a resume time: one halt key, one mail, a date that stays put
+      const spent = (why: string, text: string) => {
         const rest = { ...h };
         delete rest.retryable;
-        writeHalt(r.dir, {
-          ...rest,
-          kind: 'retries-spent',
-          why: `${backoff.length} retries did not clear: ${h.why}`,
-          unblock: { kind: 'fix', text: `${h.unblock.text} (after reading the step log)` },
-          at,
-        });
+        delete rest.notBefore;
+        writeHalt(r.dir, { ...rest, kind: 'retries-spent', why, unblock: { kind: 'fix', text }, at });
+      };
+      const since = isWaiting(h.cause) ? waitingSince(readJournal(r.dir)) : null;
+      const waited = since ? now() - Date.parse(since) : 0;
+      if (since && waited >= WAIT_BOUND_HOURS * 3_600_000) {
+        spent(
+          `waited ${Math.floor(waited / 3_600_000)} hours in a row (since ${since}) on ${h.cause!.cause}: ${h.why}`,
+          `${h.unblock.text} (once the account can run agents again)`,
+        );
         continue;
       }
-      if (!topicRun && now() - Date.parse(h.at) >= backoff[attempt] * 60_000)
+      // a usage limit's reset (its resumes spend no backoff), else the configured backoff; null once retries are spent
+      const retryAt = nextRetry(a, r.dir, h);
+      if (retryAt === null) {
+        const n = a.runs.retryBackoffMinutes.length;
+        spent(`${n} retries did not clear: ${h.why}`, `${h.unblock.text} (after reading the step log)`);
+        continue;
+      }
+      if (!topicRun && now() >= Date.parse(retryAt))
         due.push({ topic: r.topic, storyId: r.storyId, why: 'backoff', at });
       continue;
     }
