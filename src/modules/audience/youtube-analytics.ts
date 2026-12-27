@@ -68,8 +68,8 @@ async function tokenRequest(body: Record<string, string>, fetchFn: typeof fetch)
 /** Sets only `analyticsRefreshToken` in the file, every other key kept; mode 0600. */
 function saveToken(store: string, token: string): void {
   const kept = JSON.parse(readFileSync(store, 'utf8')) as Record<string, unknown>;
-  writeFileSync(store, JSON.stringify({ ...kept, [TOKEN_KEY]: token }, null, 1) + '\n', { mode: 0o600 });
-  chmodSync(store, 0o600); // `mode` above applies only when the file is created, and this file already exists
+  writeFileSync(store, JSON.stringify({ ...kept, [TOKEN_KEY]: token }, null, 1) + '\n');
+  chmodSync(store, 0o600); // the file already exists, so tighten its mode here
 }
 
 /** The one-time consent for the analytics scope; `open` receives the consent URL. Resolves with the file written. */
