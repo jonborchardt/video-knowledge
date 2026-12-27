@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { AgentRole, Automation } from '../../shared/automation';
 import { cliArgv } from '../../shared/cli';
 import type { Step } from '../production';
+import { agentCause, type AgentCause } from './agent-cause';
 import { type AgentResult, type ModelUsage, runAgent, UNATTENDED } from './agent';
 import { type AttemptRecord, writeAttempt } from './journal';
 import { killTree } from './proc';
@@ -35,6 +36,8 @@ export interface StepOutcome {
   turns?: number;
   apiMs?: number;
   overCap?: boolean;
+  /** Why the last agent attempt failed, when the classifier names a cause (a fact only: nothing acts on it here). */
+  cause?: AgentCause;
 }
 
 /** The journal fields of a step's outcome (spread into the runner's journal line): the exit, time, cost, session and
@@ -58,6 +61,7 @@ export function outcomeFields(out: StepOutcome) {
     sessionId: out.sessionId ?? undefined,
     error: out.error ?? undefined,
     ...usage,
+    ...(out.cause && { cause: out.cause }),
   };
 }
 
@@ -394,9 +398,11 @@ export async function execStep(a: Automation, s: Step, ctx: StepContext): Promis
       },
     );
     results.push(last);
+    const finished = new Date();
+    const cause = last.ok ? null : agentCause(last, finished);
     record({
       ...open,
-      finishedAt: new Date().toISOString(),
+      finishedAt: finished.toISOString(),
       models: last.models,
       turns: last.turns,
       costUsd: last.costUsd,
@@ -410,6 +416,7 @@ export async function execStep(a: Automation, s: Step, ctx: StepContext): Promis
       errors: last.ok ? last.errors : [...last.errors, ...(last.error ? [last.error] : [])],
       denials: last.denials.map((d) => d.tool),
       sessionId: last.sessionId,
+      ...(cause && { cause }),
     });
     cost += last.costUsd;
     ms += last.ms;
@@ -430,6 +437,7 @@ export async function execStep(a: Automation, s: Step, ctx: StepContext): Promis
       sessionId: last?.sessionId ?? null,
       error,
       rounds: round + 1,
+      ...(cause && { cause }),
       ...extra,
     });
     const guarded = (why: string) => result(false, last?.exit ?? null, why, { guardFailed: true });

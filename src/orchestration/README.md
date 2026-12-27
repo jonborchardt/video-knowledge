@@ -16,6 +16,7 @@ The modules and their rules: `src/modules/README.md`.
 | file (`src/orchestration/`)                                                                                                       | what it is                                                                                                   |
 | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `production.ts`, `board.ts`, `index.ts`                                                                                           | the board: derived stage, next step, halt kind, column; the one door the website reads through               |
+| `halt-cause.ts`                                                                                                                   | the cause class of every halt kind (person, recoverable, defect, external, unknown), one table               |
 | `research.ts`                                                                                                                     | `topicNext`: the research board of a topic                                                                   |
 | `run/runner.ts`, `steps.ts`, `agent.ts`, `roles.ts`, `guard.ts`, `proc.ts`                                                        | phase 0: the story runner, one step, `claude -p`, the role grants, the tree guard, process liveness and kill |
 | `run/journal.ts`, `lock.ts`, `status.ts`, `usage.ts`, `live.ts`                                                                   | the run's operational state and its read side (status rows, attempts, rollups, estimates, the live view)     |
@@ -164,7 +165,9 @@ person's `disagree` marks as what not to raise; `digest.ts` prints the shadow ag
 
 `run/usage.ts` is the read side of spend: the **attempt** (one `claude -p` call, recorded by `steps.ts` under
 `run/agents/<journal line>-<round>.json` with the alias asked for, every model version used with its tokens and cost,
-turns, api time, the cap and whether the cost overshot it; never the prompt or the reply) is the unit; `attempts()`
+turns, api time, the cap and whether the cost overshot it, and the cause when the attempt ended on a limit, a lapsed
+login or an unreachable API (`run/agent-cause.ts`, a pure classifier; the step's journal line carries it too and
+nothing acts on it yet); never the prompt or the reply) is the unit; `attempts()`
 lists every one once (records, older journal lines as unknown model, discovery records), `rollups()` sums per run,
 story, topic and week beside `budget.json` (the gap named), `estimate()` is the median of a role on one model version
 over five or more completed single-model attempts, informational only. `run/live.ts` is the live view the admin page
