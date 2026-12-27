@@ -101,9 +101,14 @@ export function runningRowHtml(r: LiveRow, budget: LiveView['budget']): string {
 
 export function blockedItemHtml(r: LiveRow): string {
   const h = r.halt!;
-  const retry = h.retryable
-    ? `retryable: ${h.retries} retr${h.retries === 1 ? 'y' : 'ies'} so far${h.nextRetryAt ? `, next at ${esc(h.nextRetryAt)}` : ', retries spent'}`
-    : 'a person decides';
+  // a waiting halt names its resume time once, in the cause clause
+  const at = h.nextRetryAt ? `${h.cause ? ', resumes' : ', next'} at ${esc(h.nextRetryAt)}` : '';
+  const retries = `retryable: ${h.retries} retr${h.retries === 1 ? 'y' : 'ies'} so far`;
+  const retry = !h.retryable
+    ? 'a person decides'
+    : h.cause
+      ? `waiting on ${esc(h.cause)}${at}; ${retries}${h.nextRetryAt ? '' : ', retries spent'}`
+      : `${retries}${at || ', retries spent'}`;
   return (
     `<div class="grid gap-1"><span>${esc(r.topic)} / ${esc(r.storyId)}: <span class="font-medium text-destructive">${esc(h.kind)}</span> since ${esc(h.at)}</span>` +
     `<span class="text-sm">${esc(h.why)}</span><span class="${small}">${retry}; logs under ${esc(r.kind === 'research' || r.kind === 'scan' ? `topics/${r.topic}/work/run/` : `topics/${r.topic}/scripts/<slug>/run/`)}</span>` +

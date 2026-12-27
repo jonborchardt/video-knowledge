@@ -710,3 +710,111 @@ describe('review outcomes on the journal (ticket 0714)', () => {
     });
   });
 });
+
+// Ticket 0709: an agent that ended on a usage limit, a rate limit or an unreachable API is no failed attempt.
+describe('runStory, waiting causes', () => {
+  const N0 = Date.parse('2026-12-01T10:00:00Z');
+  const usage = { cause: 'usage-limit' as const, resetsAt: '1pm', resetsAtIso: '2026-12-01T13:00:00.000Z' };
+  const limited = (cause: StepOutcome['cause']) =>
+    ok({ kind: 'prompt', ok: false, exit: 1, error: 'error_during_execution', sessionId: 's', cause });
+  const script = { kind: 'prompt' as const, text: 'Read src/modules/script/briefs/script.md and follow it.' };
+  it('a usage limit halts retryable at once, with the cause, the reset and notBefore, and runs nothing after it', async () => {
+    const root = newRoot();
+    const calls: string[] = [];
+    const r = await run(root, {
+      now: () => N0,
+      ask: scripted([
+        answer('script', 'agent: script.md', [script, { kind: 'run', text: 'npm run script -- validate t s' }]),
+      ]),
+      exec: async (_a, s) => {
+        calls.push(s.kind);
+        return limited(usage);
+      },
+    });
+    expect(calls).toEqual(['prompt']);
+    expect(r.outcome).toBe('halted');
+    const dir = runDir(T, S, root);
+    const h = readHalt(dir)!;
+    expect(h).toMatchObject({
+      kind: 'step-failed',
+      retryable: true,
+      cause: usage,
+      notBefore: '2026-12-01T13:01:00.000Z',
+    });
+    expect(h.why).toMatch(/usage limit is reached \(resets 1pm\)/);
+    const line = readJournal(dir).findLast((e) => e.kind === 'halt')!;
+    expect(line).toMatchObject({ step: 'step-failed', cause: usage, notBefore: '2026-12-01T13:01:00.000Z' });
+  });
+  it('runs that each end on a limit never reach no-progress', async () => {
+    const root = newRoot();
+    for (let i = 0; i <= a.runs.noProgressAttempts + 1; i++) {
+      const r = await run(root, {
+        now: () => N0 + i * 3_600_000,
+        ask: scripted([answer('script', 'agent: script.md', [script])]),
+        exec: async () => limited({ cause: i % 2 ? 'rate-limit' : 'api-unreachable' }),
+      });
+      expect(r.halt).toMatchObject({ kind: 'step-failed', retryable: true });
+      expect(r.halt).not.toHaveProperty('notBefore');
+    }
+  });
+  it('a graphics or video-fix prompt that ended on a limit counts toward neither cap', async () => {
+    for (const [brief, cap] of [
+      ['graphics.md', a.runs.graphicsRevisions],
+      ['video-fix.md', a.runs.qaFixes],
+    ] as const) {
+      const root = newRoot();
+      const prompt = {
+        kind: 'prompt' as const,
+        text: `Read src/modules/video/briefs/${brief} and follow it.\nScenes: sc4`,
+      };
+      for (let i = 0; i < cap + 1; i++) {
+        const r = await run(root, {
+          ask: () => answer('graphics', `agent: ${brief} limited ${i}`, [prompt]),
+          exec: async () => limited({ cause: 'rate-limit' }),
+        });
+        expect(r.halt?.kind).toBe('step-failed');
+      }
+      let n = 0;
+      const r = await run(root, {
+        ask: () => answer('graphics', `agent: ${brief} ${n}`, [prompt]),
+        exec: async () => {
+          n++;
+          return ok({ kind: 'prompt', costUsd: 0.1, sessionId: `g${n}` });
+        },
+      });
+      expect(r.halt?.kind).toBe('cap');
+      expect(n).toBe(cap); // the full allowance, as on a fresh story
+    }
+  });
+  it('a real agent that hits a limit makes exactly one attempt record and one prompt line', async () => {
+    const root = newRoot();
+    const scenario = join(root, 'scenario.json');
+    // a reset within 12 hours: a farther one is the machine-wide agent block (ticket 0710), never a waiting halt
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    writeFileSync(
+      scenario,
+      JSON.stringify([
+        { match: '.', actions: [], cost: 0, error: true, result: `Claude AI usage limit reached|${reset}` },
+      ]),
+    );
+    const fake = { ...a, agents: { ...a.agents, command: `node ${FAKE_CLAUDE}` } };
+    const r = await runStory(T, S, fake, {
+      approver: 'automated: test',
+      root,
+      git: 'none',
+      validate: () => ({ ok: true, output: '' }),
+      hooks: noGuard,
+      env: { ...process.env, FAKE_CLAUDE_SCENARIO: scenario },
+      argvOf: () => [process.execPath, [FAKE_STEP]],
+      ask: scripted([answer('script', 'agent: script.md', [script])]),
+    });
+    const dir = runDir(T, S, root);
+    expect(r.halt).toMatchObject({
+      kind: 'step-failed',
+      retryable: true,
+      notBefore: new Date((reset + 60) * 1000).toISOString(),
+    });
+    expect(readAttempts(dir)).toHaveLength(1);
+    expect(readJournal(dir).filter((e) => e.kind === 'prompt')).toHaveLength(1);
+  });
+});

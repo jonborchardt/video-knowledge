@@ -30,14 +30,18 @@ The modules and their rules: `src/modules/README.md`.
 ## Phase 0: the story runner
 
 `run/runner.ts` is the loop over `boardNext` (`runStory`): it asks the board, runs each step through `steps.ts`
-(`execStep`: a `run` step is a module CLI as a timed child with only its verb's secrets, `envFor`; a `prompt` step
+(`execStep`: a `run` step is a module CLI as a timed child whose environment is an allow-list, `envFor`: the names in `ENV_BASE` of `agent.ts`
+plus its verb's secrets, nothing else; a `prompt` step
 is a budgeted `claude -p` agent under its role's grant, `agent.ts` and `roles.ts`, followed by the brief's validator,
 whose findings go back to the same session for `runs.validationRounds` rounds), journals every attempt
 (`journal.ts`: `run/journal.jsonl`, one line per step attempt; `halt.json`; the lock in `lock.ts` with the child's pid
 and step; a reviewer's line gains `review: { brief, outcome, sameModel? }`, `passed`, `sent-back` or `unknown`, read
 by `run/review-outcome.ts` from the next answer that is not only checks, the ledger or the batch, never a review file:
 the story runner, the topic runner, the discovery record and the article pass, ticket 0714), halts with a kind and an unblock (`RUN_HALT_KINDS` beside the board's `HALT_KINDS`: `budget`, `timeout`,
-`no-progress`, `unexpected-edit`, `forbidden-flag`, `git`, ...), and finishes by validating and committing on
+`no-progress`, `unexpected-edit`, `forbidden-flag`, `git`, ...; with `enabled.recurringTickets` on, a `defect` or
+`recoverable` halt whose kind at its stage has halted 3 distinct runs in 7 days files one `orch ticket add --type bug`
+as a child, `run/recurring-halt.ts`: one live ticket per key, at most 5 filings in 24 hours, the record
+`.automation/recurring-halts.json`, one `ticket` journal line per attempt, the run's result never changed), and finishes by validating and committing on
 `git.commitOn`'s branch (or leaves the tree with `--no-commit`). The tree guard (`guard.ts`) snapshots the tree before
 the first step and after every guard, reverts writes outside the role's files, restores held untracked files and
 canaries, and typechecks a graphics agent's components before a child loads them. `fresh.ts` archives a fixture
@@ -75,6 +79,13 @@ offers only launches, the preflight names it in place of its generic Claude sent
 one mail carry it), `status` prints it first, and the halt is neither mailed, stuck nor due; the tick deletes it on a
 `pong` or a passed reset, and the stories it halted are due again (`unblocked`), a topic run as a topic job. Everything stays off until `automation.json` turns it on; the scheduler commands are printed, never
 created. Mail is the mail module's (`src/modules/mail/`): orchestration decides what to send and when, and reaches the mailbox only through the `Mailer` seam (`run/mailer.ts`, the module's CLI as a child; `FakeMailer` in tests).
+
+An agent that ends on the machine's condition (`isWaiting` in `run/journal.ts`: the classifier's `usage-limit`,
+`rate-limit` or `api-unreachable`) is no failed attempt: the story runner, the topic runner and the release loop halt
+at once `step-failed` with `retryable`, the `cause` and, for a usage limit with a reset, `notBefore` (the reset plus a
+minute; a reset more than 12 hours away or unread is the agent block above, never a waiting halt); `dueResumes` waits for `notBefore` without spending the backoff, a rate limit or an unreachable API takes
+the backoff array, and twelve hours of waiting in a row (`WAIT_BOUND_HOURS`) rewrite the halt `retries-spent`, a
+person's. A topic run's due resume (the row `research`) runs the topic runner, with `enabled.research`.
 
 ## Phase 3: approval by reply, publication and launch
 

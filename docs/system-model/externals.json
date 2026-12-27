@@ -2,7 +2,7 @@
   "about": "Every connection that leaves the machine: what it is for, which direction data flows, the protocol, the secrets in .env, the verb that uses it, the automation flag that lets it run unattended, and the readiness integration that records a person's verification.",
   "generatedOn": "2026-11-02",
   "authority": "docs/OPERATIONS.md section 2, src/orchestration/run/readiness.ts (INTEGRATIONS), the env names the code reads, package.json",
-  "secretsRule": "Secrets live in the gitignored .env and .secrets/, never in the repo, a journal or an event. The runner hands each child only its verb's family (envFor in steps.ts) and strips every secret from an agent's environment.",
+  "secretsRule": "Secrets live in the gitignored .env and .secrets/, never in the repo, a journal or an event. An agent's and a child's environment is an allow-list (ENV_BASE in agent.ts: named non-secret variables and nothing else); a child also gets its verb's family (envFor in steps.ts); an agent also gets CLAUDE_CODE_OAUTH_TOKEN, its one credential (agentEnv in agent.ts), which no child receives.",
   "readinessStates": {
     "implemented": "the code exists and its tests pass (INTEGRATIONS in readiness.ts)",
     "verified": "a person exercised it against the real service and recorded the evidence (readiness.json, via npm run run -- verified)",

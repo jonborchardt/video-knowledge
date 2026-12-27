@@ -6,8 +6,16 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { DEFAULTS } from '../../src/shared/automation';
 import { scriptDir } from '../../src/shared/io';
 import { FakeMailer } from './fake-mailer';
-import { type Halt, runDir, writeHalt, clearHalt } from '../../src/orchestration/run/journal';
-import { flushOutbox, haltKey, notifyHalts, readOutbox, renderHalt } from '../../src/orchestration/run/notify';
+import { type Halt, appendJournal, runDir, writeHalt, clearHalt } from '../../src/orchestration/run/journal';
+import {
+  flushOutbox,
+  haltKey,
+  notifyHalts,
+  readOutbox,
+  renderHalt,
+  secretsOf,
+} from '../../src/orchestration/run/notify';
+import { dueResumes } from '../../src/orchestration/run/resume';
 import { renderDigest, sendDigestIfDue } from '../../src/orchestration/run/digest';
 import { isoWeek, lastSlot, readSchedule } from '../../src/orchestration/run/schedule';
 import { statusOf } from '../../src/orchestration/run/status';
@@ -61,6 +69,33 @@ describe('halt notifications', () => {
     expect(mail.sent[0].messageId).not.toBe(mail.sent[1].messageId);
     expect(haltKey(T, S, halt())).toBe(haltKey(T, S, halt()));
     expect(haltKey(T, S, halt())).not.toBe(haltKey(T, S, halt({ why: 'other' })));
+  });
+  it('a halt waiting on a limit is not mailed while retryable, and mailed once when the 12-hour bound makes it retries-spent', async () => {
+    const root = fresh();
+    roots.push(root);
+    const mail = new FakeMailer(root);
+    const dir = runDir(T, S, root);
+    const cause = { cause: 'rate-limit' as const };
+    const at = new Date(T0).toISOString();
+    appendJournal(dir, {
+      at,
+      runId: 'r1',
+      stage: 'script',
+      next: '',
+      step: 'step-failed',
+      kind: 'halt',
+      attempt: 1,
+      cause,
+    });
+    writeHalt(dir, halt({ kind: 'step-failed', why: 'the API rate limit was hit', retryable: true, cause, at }));
+    const rows = () => statusOf(root, () => false);
+    expect(await notifyHalts(a, mail, root, { now: () => T0, rows: rows() })).toHaveLength(0);
+    const later = T0 + 12 * 3_600_000;
+    dueResumes(a, root, { now: () => later, rows: rows(), ask: () => ({ stage: 'review', next: 'watch it' }) });
+    expect(await notifyHalts(a, mail, root, { now: () => later, rows: rows() })).toHaveLength(1);
+    expect(await notifyHalts(a, mail, root, { now: () => later + 60_000, rows: rows() })).toHaveLength(0);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].subject).toContain('retries-spent');
   });
   it('never carries a secret in the body', () => {
     const h = halt({
@@ -290,5 +325,12 @@ describe('the digest', () => {
       expect(d.text).not.toContain('hunter2hunter2');
       expect(d.text).toContain('[redacted]');
     });
+  });
+});
+
+describe('secretsOf', () => {
+  it("lists the secret families' values and the agent's token, never a plain variable", () => {
+    const env = { MAIL_PASSWORD: 'mail-pass', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok', PATH: '/usr/bin', X_A: 'ab' };
+    expect(secretsOf(env).sort()).toEqual(['mail-pass', 'oauth-tok']);
   });
 });

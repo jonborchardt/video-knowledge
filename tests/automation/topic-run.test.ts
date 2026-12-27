@@ -609,3 +609,71 @@ describe('the stories review outcome on the journal (ticket 0714)', () => {
     );
   });
 });
+
+// Ticket 0709: an agent of a slice that ends on a usage limit, a rate limit or an unreachable API halts the topic run
+// retryable before any round counter moves, even for the briefs whose failures are otherwise tolerated; the next
+// run over that halt clears it.
+describe('the topic runner, waiting causes', () => {
+  const W = 'waiting-topic';
+  const at = Date.parse('2026-11-07T10:00:00Z');
+  const light = () => {
+    const root = mkdtempSync(join(tmpdir(), 'vk-topic-wait-'));
+    roots.push(root);
+    writeFileSync(join(root, 'package.json'), '{"name":"video-knowledge"}');
+    return root;
+  };
+  const step = (brief: string) => ({ kind: 'prompt' as const, text: `Read src/modules/evidence/briefs/${brief}` });
+  const next = (stage: string, brief: string, done = false) =>
+    ({ topic: W, stage, next: `agent: ${brief}`, steps: done ? [] : [step(brief)], halt: null, done }) as never;
+  const noGuard = { snapshot: () => {}, guard: () => ({ ok: true, why: '', kept: [] as string[] }) };
+  const outcome = (over: object) =>
+    ({ kind: 'prompt', ok: true, exit: 0, ms: 1, costUsd: 0, sessionId: 's', error: null, log: '', ...over }) as never;
+  const runW = (root: string, extra: Partial<Parameters<typeof runTopic>[2]>) =>
+    runTopic(W, DEFAULTS, {
+      root,
+      git: 'none',
+      hooks: noGuard,
+      validate: () => ({ ok: true, output: '' }),
+      now: () => at,
+      ...extra,
+    });
+  for (const [stage, brief, counter] of [
+    ['studies', 'studies.md', 'studies-rounds.json'],
+    ['report', 'revision-note.md', null],
+    ['review', 'stories.md', 'review-rounds.json'],
+  ] as const)
+    it(`a ${brief} agent on a limit halts retryable with the cause and writes no round`, async () => {
+      const root = light();
+      const r = await runW(root, {
+        ask: () => next(stage, brief),
+        exec: async () => outcome({ ok: false, exit: 1, error: 'x', cause: { cause: 'api-unreachable' } }),
+      });
+      const dir = topicRunFolder(W, root);
+      expect(r.outcome).toBe('halted');
+      expect(readHalt(dir)).toMatchObject({
+        kind: 'step-failed',
+        retryable: true,
+        cause: { cause: 'api-unreachable' },
+      });
+      expect(readHalt(dir)!.why).toMatch(/could not be reached/);
+      expect(readJournal(dir).findLast((e) => e.kind === 'halt')!.cause).toEqual({ cause: 'api-unreachable' });
+      if (counter) expect(existsSync(join(dir, counter))).toBe(false);
+    });
+  it('a run started over that halt with an agent that now succeeds clears it and journals the resume', async () => {
+    const root = light();
+    await runW(root, {
+      ask: () => next('review', 'stories.md'),
+      exec: async () => outcome({ ok: false, exit: 1, error: 'x', cause: { cause: 'rate-limit' } }),
+    });
+    const dir = topicRunFolder(W, root);
+    expect(readHalt(dir)?.retryable).toBe(true);
+    let asked = 0;
+    const r = await runW(root, {
+      ask: () => (asked++ ? next('ready', 'none', true) : next('review', 'stories.md')),
+      exec: async () => outcome({}),
+    });
+    expect(r.outcome, JSON.stringify(r.halt)).toBe('done');
+    expect(readHalt(dir)).toBeNull();
+    expect(readJournal(dir).some((e) => e.kind === 'resume')).toBe(true);
+  });
+});
