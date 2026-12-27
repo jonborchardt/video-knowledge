@@ -29,6 +29,10 @@ rules every change keeps are `CLAUDE.md`.
   Remotion downloads Chrome on the first render. The watcher checkout (`../retire-sim/watcher`, or `WATCHER_DIR`) is
   needed by `npm run report`, `record`, `record-sources` and the research verbs, not by the site or the videos.
 - `npx playwright install chromium firefox webkit` once, for `npm run quality` and the browser suite.
+- The runner's agents sign in with `CLAUDE_CODE_OAUTH_TOKEN`: run `claude setup-token` once and set what it prints as a
+  user environment variable named `CLAUDE_CODE_OAUTH_TOKEN` (Windows: System Properties, Environment Variables, User
+  variables; then open a new terminal). An agent runs under `--setting-sources project`, which stays as it is, so
+  your own hooks, plugins and permission rules never load in an agent, and this token is its only login.
 - The unit suite runs four vitest workers (`maxWorkers` in `vitest.config.ts`), not one per processor: measured on this
   16 GB machine on 2026-11-06/07, the default failed two idle validates on rotating timeouts, six passed idle every
   time (about 640 s) but failed beside a render (17 timeouts, 2,306 s, free memory down to 357 MB), and four beside a
@@ -45,8 +49,9 @@ rules every change keeps are `CLAUDE.md`.
 Secrets live in the gitignored `.env` at the repo root (and `.secrets/`), never in the repo, a journal or an event.
 An agent's and a child's environment is an allow-list: the runner passes the variables named in `ENV_BASE`
 (`src/orchestration/run/agent.ts`: the system, the profile, `PATH`, temp, proxy, locale and this repository's
-non-secret switches) and nothing else, so an agent holds no secret and a new one added to `.env` reaches no process
-until someone names it; a child also gets its verb's family (`envFor` in `src/orchestration/run/steps.ts`).
+non-secret switches) and nothing else, so a new secret added to `.env` reaches no process until someone names it. A
+child also gets its verb's family (`envFor` in `src/orchestration/run/steps.ts`); an agent also gets
+`CLAUDE_CODE_OAUTH_TOKEN` (section 1), its one credential, which no child receives.
 
 | service          | keys in `.env`                                                                                                                                                                                                                                                                     | used by                                                                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
