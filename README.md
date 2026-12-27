@@ -58,7 +58,9 @@ The repository is run by orch: each job works on its own branch and must pass th
 (today `npm run check` and `npm run build`); it also runs the tests for what it changes and `npm run format:check`.
 `main` is protected on GitHub: the CI check `build` (`.github/workflows/pages.yml`) must pass on an up-to-date branch,
 and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact
-commit already carries a passing `build`; a change reaches `main` through a pull request.
+commit already carries a passing `build`; a change reaches `main` through a pull request. A second workflow,
+`.github/workflows/ci.yml` (CI, the job `fast`), runs the quick checks on every pull request, drafts included; `build`
+waits until a pull request is ready for review, and stays the one check `main` requires.
 
 ## One folder per topic, under topics/
 
@@ -862,7 +864,7 @@ npm run format     # prettier --write
 npm run quality    # web-quality gate for site changes (build, static checks, browser suite); -- --audit for the full audit
 ```
 
-`.github/workflows/pages.yml` runs on a pull request to `main`, a push to `main` and by hand: `npm ci`, `npm run validate`, `npm audit` of shipped dependencies, the browser suite in Chromium, Firefox and WebKit, both against the `DEPLOY_TARGET=pages` build (the job `build`, the check `main` requires), then, except for a pull request, deploy `dist/`. What each check enforces and what still needs a person: `.claude/skills/web-quality/reference/enforcement-matrix.md`.
+`.github/workflows/ci.yml` (CI) runs the job `fast` on every pull request to `main` (drafts included) and a push to `main`: `npm ci`, `npm run check`, `npm run format:check`, `npm test`. `.github/workflows/pages.yml` runs on a non-draft pull request to `main` (and when a draft is marked ready), a push to `main` and by hand: `npm ci`, `npm run validate`, `npm audit` of shipped dependencies, the browser suite in Chromium, Firefox and WebKit, both against the `DEPLOY_TARGET=pages` build (the job `build`, the check `main` requires), then, except for a pull request, deploy `dist/`. What each check enforces and what still needs a person: `.claude/skills/web-quality/reference/enforcement-matrix.md`.
 
 Rehearsing a go-live: the public build shows only stories with a live video, so the live-only templates and tests meet real content only at the first go-live. `npm run rehearse -- <topic> <story-id> [--keep]` copies the working tree (tracked and untracked files, not gitignored ones) into a temp folder outside the repo, junctions `node_modules`, writes a fixture `published` event (video id `REHEARSAL00`) into the copy's `publish.json`, and runs the go-live sequence there (`report -- seed`, `brand`, `build`, `links -- freeze`, `quality -- --no-build` with every page checked). The real checkout is never written. It prints `RESULT: PASSED` or `RESULT: FAILED (<step>)` and refuses (exit 2) a follow-up, a story already live or one not packaged. `DEPLOY_TARGET=pages` rehearses the mirror; `--keep` leaves the copy to preview (`npm run preview` in it).
 
