@@ -35,6 +35,7 @@ import { envFor } from './steps';
 import { alive, killTree } from './proc';
 import { type Ask, dueResumes, settleFinished, stuckRows } from './resume';
 import { updateSchedule } from './schedule';
+import { clearBlock, readBlock, standingBlock } from './agent-block';
 import { type StatusRow, statusOf } from './status';
 
 export { TICK_LOCK };
@@ -257,6 +258,7 @@ export async function tick(a: Automation, root = ROOT, deps: TickDeps): Promise<
     const preDeps: PreflightDeps = {
       git: gitIn(root),
       claude: () => claudeAnswers(a.agents.command),
+      block: () => standingBlock(root, now()),
       env: process.env,
       freeGb: freeGbOf,
       launches: () => launchPaths(root),
@@ -272,11 +274,15 @@ export async function tick(a: Automation, root = ROOT, deps: TickDeps): Promise<
           ),
       ...deps.preflight,
     };
-    const pre = preflight(checked, root, preDeps);
+    let pong = false; // what the preflight's `claude -p "pong"` answered: a pong lifts the agent block
+    const pre = preflight(checked, root, { ...preDeps, claude: () => (pong = preDeps.claude()) });
     if (deps.preflightOnly)
       return pre.ok
         ? { outcome: 'ok', actions: ['preflight ok (as if enabled.tick and enabled.work were on)'] }
         : { outcome: 'preflight', actions: [`preflight failed: ${pre.problems.join('; ')}`, ...pre.details] };
+    // the agent block lifts on a pong or a passed reset; the runs that named it are due again below
+    if (readBlock(root) && (pong || !standingBlock(root, now())) && clearBlock(root))
+      actions.push('agent block cleared');
     const haltPath = join(dir, PREFLIGHT_HALT);
     if (!pre.ok) {
       const at = new Date(now()).toISOString();

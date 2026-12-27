@@ -613,6 +613,37 @@ describe('the draft by policy', () => {
     expect(publicUpdates(s.calls())).toEqual([]);
   }, 600_000);
 
+  it('agent: a draft-review agent that meets a lapsed login records the block and halts agent-blocked, never step-failed (ticket 0710)', async () => {
+    const s = draftStaged('accept', 'agent');
+    let agents = 0;
+    const r = await s.run(
+      {
+        env: s.env,
+        exec: async (a, step, ctx) => {
+          if (step.kind !== 'prompt') return execStep(a, step, ctx);
+          agents++;
+          return {
+            kind: 'prompt',
+            ok: false,
+            exit: 1,
+            ms: 1,
+            costUsd: 0,
+            sessionId: null,
+            error: 'error_during_execution',
+            log: '',
+            cause: { cause: 'signed-out' },
+            causeLine: 'Please run /login',
+          };
+        },
+      },
+      s.a,
+    );
+    expect(agents).toBe(1);
+    expect(r.halt?.kind).toBe('agent-blocked');
+    expect(readJson<{ cause: string }>(join(s.f.root, '.automation', 'agent-block.json'))?.cause).toBe('signed-out');
+    expect(s.events().filter((e) => e.type === 'approved')).toEqual([]);
+  }, 600_000);
+
   it('agent, changes: the send-back is recorded by the agent on the draft, the notes pass fixes the scene, and a fresh agent reviews the new build (two sessions)', async () => {
     const s = draftStaged('changes', 'agent');
     // the second build (what the notes pass renders) is accepted by the second reviewer

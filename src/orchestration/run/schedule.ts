@@ -11,7 +11,7 @@ export const SCHEDULE_FILE = 'schedule.json';
 export interface DueResume {
   topic: string;
   storyId: string;
-  why: 'backoff' | 'moved' | 'week-rolled';
+  why: 'backoff' | 'moved' | 'week-rolled' | 'unblocked';
   at: string;
 }
 export interface PickRecord {

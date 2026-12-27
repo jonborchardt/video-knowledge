@@ -597,4 +597,17 @@ describe('liveView owner list, jobs, activity, readiness', () => {
     expect(v.budget).toMatchObject({ perAgent: 8, perRun: 80, perTopic: 150, perWeek: 200 });
     expect(v.week.budgetUsd).toBe(0);
   });
+  it('jobs: an agent-blocked halt belongs to the block, never listed as stuck however old (ticket 0710)', () => {
+    const { root, story } = fresh();
+    writeHalt(story(S), {
+      kind: 'agent-blocked',
+      stage: 'script',
+      why: 'every agent is blocked (.automation/agent-block.json): Claude is signed out: run claude /login',
+      unblock: { kind: 'fix', text: 'run claude /login' },
+      at: ago(DEFAULTS.runs.stuckAfterMinutes * 100),
+      runId: 'r',
+      board: { stage: 'script', next: 'x' },
+    });
+    expect(liveView(root, deps()).jobs.stuck).toEqual([]);
+  });
 });

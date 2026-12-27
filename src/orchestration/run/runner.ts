@@ -31,6 +31,7 @@ import {
 import { acquire, aliveLocks, heartbeat, type Lock, release, setChild } from './lock';
 import { alive, killTree } from './proc';
 import { grantFor } from './roles';
+import { blockHalt } from './agent-block';
 import {
   envFor,
   execStep as realExecStep,
@@ -321,6 +322,11 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     release(dir, lock);
     return { outcome: 'halted', stage: board.stage, halt: h, iterations, costUsd: cost };
   };
+  /** A step whose agent met a lapsed login or a far-off limit: the machine-wide block, and the run ends at once. */
+  const blocked = (out: StepOutcome, board: BoardNext): RunResult | null => {
+    const b = blockHalt(root, out, now());
+    return b && halt('agent-blocked', b.why, b.unblock, board);
+  };
   /** The production's end: the tree guarded, validated, reported and committed, the `finish` journal line; a halt
    *  result when any of those fail, else null. `finish` closes the run after it; the release loop runs between. */
   const settle = (board: BoardNext): RunResult | null => {
@@ -448,6 +454,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
         },
         n,
       );
+    const stop = blocked(out, n);
+    if (stop) return stop;
     if (step.kind === 'run') {
       const g = hooks.guard('child');
       if (!g.ok) return halt('unexpected-edit', g.why, { kind: 'fix', text: 'the files were reverted' }, n);
@@ -729,6 +737,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
             },
             n,
           );
+        const stop = blocked(out, n);
+        if (stop) return stop;
         if (step.kind === 'run') {
           const g = hooks.guard('child');
           if (!g.ok) return halt('unexpected-edit', g.why, { kind: 'fix', text: 'the files were reverted' }, n);

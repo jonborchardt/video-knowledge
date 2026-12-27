@@ -51,6 +51,7 @@ export const HALT_CAUSE_OF: Record<HaltKind | RunHaltKind, HaltCause> = {
   'request-expired': 'person',
   'deploy-timeout': 'external',
   'needs-person': 'person',
+  'agent-blocked': 'external',
 };
 
 /** The class of a kind; a kind in neither list (a retired kind in an old journal) is `unknown`. */
