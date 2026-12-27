@@ -97,7 +97,7 @@ export function tallyHalts(root: string, from: number, to: number): HaltTally {
       if (t > from && t <= to) kinds.set(e.step, (kinds.get(e.step) ?? 0) + 1);
     }
   }
-  const byCount = <T>(a: T & { count: number }, b: T & { count: number }) => b.count - a.count;
+  const byCount = (a: { count: number }, b: { count: number }) => b.count - a.count;
   const causes = HALT_CAUSES.map((cause) => {
     const ks = [...kinds]
       .filter(([k]) => haltCause(k) === cause)
