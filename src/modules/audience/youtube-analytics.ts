@@ -163,13 +163,7 @@ export function analyticsClient(
       headers: { authorization: `Bearer ${await token()}` },
     });
     if (!r.ok) {
-      const text = await r.text();
-      let why = text.replace(/\s+/g, ' ').slice(0, 200);
-      try {
-        why = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? why;
-      } catch {
-        // not JSON: keep the text
-      }
+      const why = (await r.text()).replace(/\s+/g, ' ').slice(0, 200);
       throw new Error(`YouTube Analytics API refused the query (${r.status}): ${why}`);
     }
     const j = (await r.json()) as Report;

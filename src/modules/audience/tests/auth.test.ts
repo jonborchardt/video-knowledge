@@ -8,7 +8,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { runCli } from '../../../shared/cli';
 import { readJson } from '../../../shared/io';
 import { appendEvent, emptyLedger, loadLedger, publishPath, saveLedger } from '../../publishing/publish';
-import { ANALYTICS_SCOPE, TOKEN_KEY, analyticsClients, authorize, historyPath, pull } from '../index';
+import { analyticsClients, authorize, historyPath, pull } from '../index';
+import { ANALYTICS_SCOPE, TOKEN_KEY } from '../youtube-analytics';
 import { type Fixture, cliRoot, syntheticProduction } from '../../../../tests/production-helpers';
 
 const roots: string[] = [];
