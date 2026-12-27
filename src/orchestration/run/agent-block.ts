@@ -29,12 +29,10 @@ export const isBlocking = (c: AgentCause | undefined | null, at: number): boolea
   c?.cause === 'signed-out' ||
   (c?.cause === 'usage-limit' && (c.resetsAtIso === null || Date.parse(c.resetsAtIso) - at > FAR_RESET_MS));
 
-const stands = (b: AgentBlock | null, now: number): b is AgentBlock =>
-  !!b && (b.resetsAtIso === null || Date.parse(b.resetsAtIso) > now);
 /** The block, while it stands at `now`; null when there is none or its reset has passed. */
 export const standingBlock = (root: string, now: number): AgentBlock | null => {
   const b = readBlock(root);
-  return stands(b, now) ? b : null;
+  return b && (b.resetsAtIso === null || Date.parse(b.resetsAtIso) > now) ? b : null;
 };
 
 /** Records the block unless one stands (the first writer wins); returns the one that stands. */
