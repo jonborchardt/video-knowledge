@@ -57,6 +57,33 @@ describe('module boundaries (CLAUDE.md: Module boundaries)', () => {
     );
   });
 
+  it('nothing outside the audience module imports it, orchestration included, even when listed', () => {
+    const record = (path: string, to: string) => ({ path, specs: [to], imports: [to], source: '' });
+    const from = [
+      'src/modules/evidence/zz.ts',
+      'src/modules/script/zz.ts',
+      'src/modules/stories/zz.ts',
+      'src/modules/article/zz.ts',
+      'src/orchestration/run/pick.ts',
+      'src/orchestration/run/discovery.ts',
+    ];
+    const records = [
+      ...from.map((p) => record(p, 'src/modules/audience/index.ts')),
+      record('src/orchestration/run/pick.ts', 'src/modules/audience/audience.ts'),
+      record('src/modules/audience/cli.ts', 'src/modules/audience/audience.ts'),
+    ];
+    const found = violations(records, config);
+    const flagged = found.filter((v) => v.rule === 'imported-by-none');
+    expect(flagged.map((v) => `${v.from} -> ${v.to}`)).toEqual(
+      records.slice(0, -1).map((r) => `${r.path} -> ${r.imports[0]}`),
+    );
+    const listed = check(
+      found,
+      records.map((r) => ({ from: r.path, to: r.imports[0] })),
+    ).unexpected;
+    expect(listed.filter((v) => v.rule === 'imported-by-none')).toHaveLength(flagged.length);
+  });
+
   it('resolves every relative import, so no edge is dropped', () => {
     const misses = files.flatMap((f) =>
       f.specs
