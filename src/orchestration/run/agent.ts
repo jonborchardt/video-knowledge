@@ -193,8 +193,7 @@ export function parseResult(stdout: string): PrintResult | null {
   }
 }
 
-/** The sign-in token from the user settings' `env` block (`<home>/.claude/settings.json`), the one key the runner reads
- *  there itself: the child runs with `--setting-sources project` and never reads that file. Anything wrong is no token. */
+/** The user settings' env.CLAUDE_CODE_OAUTH_TOKEN, or undefined when the file is absent or unreadable. */
 function settingsToken(home: string): string | undefined {
   try {
     const t = (
@@ -206,8 +205,7 @@ function settingsToken(home: string): string | undefined {
   }
 }
 
-/** Runs one agent. Its sign-in is `CLAUDE_CODE_OAUTH_TOKEN` from the parent environment (`.env` included), else from
- *  the user settings' `env` block, else whatever login `claude` has stored; the token is redacted from the stderr tail. */
+/** Runs one agent; its child gets the sign-in token by name (docs/OPERATIONS.md, Claude Code). */
 export async function runAgent(
   a: Automation,
   r: AgentRequest,
