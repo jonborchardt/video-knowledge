@@ -169,6 +169,7 @@ export const RUN_HALT_KINDS = [
   'request-expired',
   'deploy-timeout',
   'needs-person',
+  'agent-blocked',
 ] as const;
 export type RunHaltKind = (typeof RUN_HALT_KINDS)[number];
 

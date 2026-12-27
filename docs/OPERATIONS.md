@@ -89,7 +89,11 @@ Nothing runs unless a person starts it or a scheduler the person created calls t
 - `npm run run -- tick` (writes `.automation/`; external effect: mail, YouTube reads, the deploy probe, X) is the
   control plane's short pass; `npm run run -- work [--job <kind>] [--dry-run]` the work plane's one long job. Both do
   nothing while their flag is off. `npm run run -- tick --preflight` (read-only but for one `claude -p` call) runs the
-  preflight alone as if `enabled.tick` and `enabled.work` were on and prints what a live tick would stop on. `npm run run -- schedule --print` (read-only) prints the Task Scheduler or cron
+  preflight alone as if `enabled.tick` and `enabled.work` were on and prints what a live tick would stop on. When a
+  run has met a lapsed login or a far-off usage limit (`.automation/agent-block.json`), the preflight says so in
+  place of its generic Claude sentence ("Claude is signed out: run claude /login", "the Claude allowance is spent
+  until ..."), `npm run run -- status` prints it first, the work plane starts only launches, and the tick removes it
+  on a pong or once the reset passes. `npm run run -- schedule --print` (read-only) prints the Task Scheduler or cron
   commands and the power lines; creating the tasks is your act and is never done here.
 - **Stop** a run: close its terminal or kill its process; the lock's pid dies, the next start takes the lock over,
   kills a surviving child and resumes from what the board says. Never edit the tree while a run is live: the tree
@@ -248,6 +252,7 @@ record `run/agents/`, the validate output `run/validate.log`.
 | `git`                                            | you       | the finish could not commit: a hand edit to a path the run wrote, a staged index that is not the run's, the wrong branch; separate your edit (your other edits in the topic folder are left unstaged and named), run again                                                                                                                                                                                                                                                   |
 | `no-progress`, `cap`, `retries-spent`            | you       | read the step log; fix what it names; `npm run run -- story` again                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `request-expired`, `deploy-timeout`              | you       | renew the request (`publish request --renew`) or check the host                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `agent-blocked`                                  | you       | Claude is signed out (`claude /login`) or its allowance is spent past 12 hours: one record, `.automation/agent-block.json`, stops every agent job and is mailed once as the `preflight` halt; the tick lifts it on a pong or the reset and the runs are due again                                                                                                                                                                                                            |
 
 Resume: the same command that started the run (`npm run run -- story|topic|maintain|launch`). The journal is
 operational state and decides no stage; the board re-derives the stage from the artifacts. A render or QA that hangs
