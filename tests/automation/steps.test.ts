@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadAutomation } from '../../src/shared/automation';
 import { alive } from '../../src/orchestration/run/proc';
-import { envFor, execStep, parseRun, roleOf, timeoutFor, validatorFor } from '../../src/orchestration/run/steps';
+import {
+  envFor,
+  execStep,
+  outcomeFields,
+  parseRun,
+  roleOf,
+  timeoutFor,
+  validatorFor,
+} from '../../src/orchestration/run/steps';
 import { type AttemptRecord, readAttempts } from '../../src/orchestration/run/journal';
 
 const tmp = mkdtempSync(join(tmpdir(), 'vk-steps-'));
@@ -312,6 +320,44 @@ describe('execStep: prompt with the validator loop', () => {
       subtype: 'error_during_execution',
     });
     expect(r.models[0].costUsd).toBe(0.7);
+  });
+  it('a usage limit is recorded as the cause on the attempt and the journal fields; the outcome is otherwise the same', async () => {
+    const run = join(tmp, 'run-cause');
+    const sc = join(tmp, 's-limit.json');
+    const entry = { match: '.', actions: [], cost: 0, error: true, log: 'stderr-marker: retrying' };
+    writeFileSync(sc, JSON.stringify([{ ...entry, result: 'Claude AI usage limit reached|1765918800' }]));
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: sc };
+    const o = await execStep(fake, prompt, ctx({ argvOf: fakeStep(), env, attempts: { dir: run, line: 1 } }));
+    const cause = { cause: 'usage-limit', resetsAt: '1765918800', resetsAtIso: '2025-12-16T21:00:00.000Z' };
+    expect(readAttempts(run)[0].cause).toEqual(cause);
+    expect(outcomeFields(o).cause).toEqual(cause);
+    // what the runner acts on is what it was before the cause existed
+    expect([o.ok, o.error, o.exit, o.rounds]).toEqual([false, 'error_during_execution', 1, 1]);
+    expect(readFileSync(join(run, 'agents', '1-1.json'), 'utf8')).not.toContain('stderr-marker');
+
+    writeFileSync(sc, JSON.stringify([{ ...entry, result: 'API Error: 401 Unauthorized' }]));
+    const out = await execStep(fake, prompt, ctx({ argvOf: fakeStep(), env, attempts: { dir: run, line: 2 } }));
+    expect(readAttempts(run)[1].cause).toEqual({ cause: 'signed-out' });
+    expect(outcomeFields(out).cause).toEqual({ cause: 'signed-out' });
+    expect([out.ok, out.error, out.exit, out.rounds]).toEqual([false, 'error_during_execution', 1, 1]);
+  });
+  it('an ordinary failure and a success carry no cause field, whatever stderr or the reply says', async () => {
+    const run = join(tmp, 'run-nocause');
+    const sc = join(tmp, 's-nocause.json');
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: sc };
+    writeFileSync(sc, JSON.stringify([{ match: '.', actions: [], cost: 0, error: true, result: 'bad file' }]));
+    const bad = await execStep(fake, prompt, ctx({ argvOf: fakeStep(), env, attempts: { dir: run, line: 1 } }));
+    expect([bad.ok, bad.error, bad.exit, bad.rounds]).toEqual([false, 'error_during_execution', 1, 1]);
+    // a successful agent whose stderr shows a retried 429 and whose reply quotes a limit
+    const quoted = { match: '.', actions: [], cost: 0, log: 'API Error: 429', result: 'usage limit reached' };
+    writeFileSync(sc, JSON.stringify([quoted]));
+    const good = await execStep(fake, prompt, ctx({ argvOf: fakeStep(), env, attempts: { dir: run, line: 2 } }));
+    expect([good.ok, good.error, good.exit, good.rounds]).toEqual([true, null, 0, 1]);
+    for (const r of readAttempts(run)) expect(r).not.toHaveProperty('cause');
+    for (const o of [bad, good]) {
+      expect(o).not.toHaveProperty('cause');
+      expect(outcomeFields(o)).not.toHaveProperty('cause');
+    }
   });
   it('two runs that reach the same journal line (a crash, then a resume) keep both attempt records (review finding 8)', async () => {
     const run = join(tmp, 'run-f');

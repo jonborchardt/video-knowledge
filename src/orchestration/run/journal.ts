@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlin
 import { join } from 'node:path';
 import { ROOT, readJson, scriptDir, topicDir, writeJsonAtomic } from '../../shared/io';
 import type { ModelUsage } from './agent';
+import type { AgentCause } from './agent-cause';
 
 export const RUN_DIR = 'run';
 /** A topic run's operational folder: topics/<topic>/work/run/ (the runner's markers and journal; gitignored with work/). */
@@ -52,6 +53,8 @@ export interface JournalEntry {
   apiMs?: number;
   rounds?: number;
   overCap?: boolean;
+  /** Why the step's last agent attempt failed, when the classifier (agent-cause.ts) names a cause. */
+  cause?: AgentCause;
 }
 
 /** Appends one line and returns its 1-based line number (the key of the step's attempt records). */
@@ -104,6 +107,9 @@ export interface AttemptRecord {
   /** The run that made the attempt: part of the file name, so a crash and a resume that reach the same journal
    *  line keep both records (absent on records written before it). */
   runId?: string;
+  /** Why a failed attempt ended, when it was a lapsed login, a limit (a usage limit with its reset) or an
+   *  unreachable API (agent-cause.ts); absent on a successful attempt and on an ordinary failure. Never stderr. */
+  cause?: AgentCause;
 }
 export const ATTEMPTS_DIR = 'agents';
 export const attemptPath = (dir: string, line: number, round: number, runId?: string) =>
