@@ -39,6 +39,7 @@ import {
 } from './journal';
 import { type Lock, acquire, heartbeat, release, setChild } from './lock';
 import { killTree } from './proc';
+import { blockHalt } from './agent-block';
 import { type RoleGrant, grantFor } from './roles';
 import { type RunResult, addSpend, isoWeek, runValidate, weekSpend } from './runner';
 import { claimEdit, claimedBy } from '../../modules/topic-discovery';
@@ -553,6 +554,12 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
               record(n, slice[k], out, 1);
             });
             outs.push(...results);
+            // a lapsed login or a far-off limit fails every agent alike: one record, one halt, no further slice
+            if (!results.some((x) => x.guardFailed))
+              for (const out of results) {
+                const b = blockHalt(root, out, now());
+                if (b) return halt('agent-blocked', b.why, b.unblock, n);
+              }
           }
           const guarded = outs.find((x) => x.guardFailed);
           if (guarded)

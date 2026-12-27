@@ -76,6 +76,7 @@ import { runTopic } from './topic-runner';
 import { maintain, maintainDeps } from './maintain';
 import { clearHalt, readHalt, runDir, topicRunDir, appendJournal } from './journal';
 import { INTEGRATIONS, verify } from './readiness';
+import { standingBlock } from './agent-block';
 
 const usage = () =>
   readFileSync(new URL(import.meta.url), 'utf8')
@@ -278,7 +279,11 @@ switch (verb) {
   }
   case 'status': {
     const rows = statusOf(ROOT);
-    process.stdout.write(rest.includes('--json') ? toJson(rows) : renderStatus(rows, openCorQuestions(ROOT)));
+    process.stdout.write(
+      rest.includes('--json')
+        ? toJson(rows)
+        : renderStatus(rows, openCorQuestions(ROOT), standingBlock(ROOT, Date.now())),
+    );
     break;
   }
   case 'tick': {

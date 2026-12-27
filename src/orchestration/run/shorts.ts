@@ -77,8 +77,10 @@ export async function shortsForParent(
     const at = new Date().toISOString();
     const board = { stage: 'shorts', next: '' };
     if (r.outcome === 'done' && packaged(topic, id, c.root)) produced.push(id);
-    else if (r.halt) halted.push({ id, halt: r.halt });
-    else if (r.outcome === 'held')
+    else if (r.halt) {
+      halted.push({ id, halt: r.halt });
+      if (r.halt.kind === 'agent-blocked') break; // every agent would fail alike: the next Short waits too
+    } else if (r.outcome === 'held')
       // another run holds the Short (a person's /produce): the parent tries again later
       halted.push({
         id,
