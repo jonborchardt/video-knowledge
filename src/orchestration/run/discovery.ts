@@ -26,6 +26,7 @@ import { grantFor } from './roles';
 import { addSpend, isoWeek, type RunResult, weekSpend } from './runner';
 import { lastSlot, readSchedule, updateSchedule } from './schedule';
 import { type StepOutcome, type StepContext, envFor, execStep } from './steps';
+import { reviewRecord } from './review-outcome';
 
 /** The usage fields of the record's agent runs, from the step outcome. */
 const usageOf = (out: StepOutcome): Pick<AgentRun, 'modelRequested' | 'models' | 'turns' | 'ms'> => ({
@@ -351,6 +352,7 @@ async function discoverLocked(
       );
     if (dry) {
       record.batch = { id: 'dry-run', listed: [], parked: [], unreviewed: [], invalid: [] };
+      markReviews(a, record);
       record.finishedAt = stamp();
       return {
         outcome: 'done',
@@ -369,6 +371,7 @@ async function discoverLocked(
       unreviewed: parsed.unreviewed,
       invalid: parsed.invalid ?? [],
     };
+    markReviews(a, record);
     save();
   }
   // 4. one mail with the batch id; a crash between the outbox entry and the send is the outbox's to resend
@@ -420,3 +423,12 @@ async function discoverLocked(
 
 /** The real dependencies: the mailbox when configured, git in the clone, the process environment. */
 export const discoveryDeps = (mail: Mailer | null): DiscoveryDeps => ({ mail, env: process.env });
+
+/** What each proposal review decided, from the batch (ticket 0714): `passed` when the batch lists the slug, else
+ *  `unknown` (parked, unreviewed, invalid, a dry run); never `sent-back`, nothing goes back to the discovery agent. */
+function markReviews(a: Automation, record: DiscoveryRecord): void {
+  const listed = new Set(record.batch?.listed.map((x) => x.slug));
+  for (const inst of Object.values(record.institutions))
+    for (const [slug, run] of Object.entries(inst.reviews))
+      run.review = reviewRecord('proposal-review.md', listed.has(slug) ? 'passed' : 'unknown', a);
+}

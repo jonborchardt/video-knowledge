@@ -7,8 +7,15 @@ import { DEFAULTS } from '../../src/shared/automation';
 import { scriptDir } from '../../src/shared/io';
 import { FakeMailer } from './fake-mailer';
 import { type Halt, appendJournal, runDir, writeHalt, clearHalt } from '../../src/orchestration/run/journal';
+import {
+  flushOutbox,
+  haltKey,
+  notifyHalts,
+  readOutbox,
+  renderHalt,
+  secretsOf,
+} from '../../src/orchestration/run/notify';
 import { dueResumes } from '../../src/orchestration/run/resume';
-import { flushOutbox, haltKey, notifyHalts, readOutbox, renderHalt } from '../../src/orchestration/run/notify';
 import { renderDigest, sendDigestIfDue } from '../../src/orchestration/run/digest';
 import { isoWeek, lastSlot, readSchedule } from '../../src/orchestration/run/schedule';
 import { statusOf } from '../../src/orchestration/run/status';
@@ -318,5 +325,12 @@ describe('the digest', () => {
       expect(d.text).not.toContain('hunter2hunter2');
       expect(d.text).toContain('[redacted]');
     });
+  });
+});
+
+describe('secretsOf', () => {
+  it("lists the secret families' values and the agent's token, never a plain variable", () => {
+    const env = { MAIL_PASSWORD: 'mail-pass', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok', PATH: '/usr/bin', X_A: 'ab' };
+    expect(secretsOf(env).sort()).toEqual(['mail-pass', 'oauth-tok']);
   });
 });

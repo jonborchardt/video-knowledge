@@ -200,6 +200,11 @@ describe('discovery', () => {
     expect(rec.institutions.spending.ms).toBeGreaterThan(0);
     expect(reviews['cheap-flights'].models?.[0].model).toBe('fake-sonnet');
     expect(reviews['cheap-flights'].modelRequested).toBe('opus');
+    // what each review decided, from the batch (ticket 0714): listed is passed, parked is unknown
+    const sameModel = a.agents.models.proposalReview === a.agents.models.discovery;
+    expect(reviews['ev-running-costs'].review).toEqual({ brief: 'proposal-review.md', outcome: 'passed', sameModel });
+    expect(reviews['cheap-flights'].review).toEqual({ brief: 'proposal-review.md', outcome: 'unknown', sameModel });
+    expect(rec.institutions['dubious-returns'].reviews['day-trading-courses'].review?.outcome).toBe('passed');
     // the same slot is not due again; the next Friday is
     expect(discoveryDue(a, c.root, FRIDAY + 60_000)).toBe(false);
     expect(discoveryDue(a, c.root, FRIDAY + 7 * 24 * 3600_000)).toBe(true);

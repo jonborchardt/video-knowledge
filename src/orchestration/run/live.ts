@@ -14,7 +14,15 @@ import { currentBuild, loadLedger, openOutput, openRequest } from '../../modules
 import { loadProposals } from '../../modules/topic-discovery';
 import { columnOf, shortColumnOf, stoppedOf, topicBoard } from '../production';
 import { discoveryDir, discoveryHalts, discoveryRecords } from './discovery-state';
-import { type AttemptRecord, type JournalEntry, RUN_DIR, readAttempts, readHalt, readJournal } from './journal';
+import {
+  type AttemptRecord,
+  type JournalEntry,
+  RUN_DIR,
+  readAttempts,
+  readHalt,
+  readJournal,
+  runFolders,
+} from './journal';
 import { launches } from './launch';
 import { readLock } from './lock';
 import { openCorQuestions } from '../../modules/mail';
@@ -23,7 +31,6 @@ import { alive as pidAlive } from './proc';
 import { type ReadinessRow, readinessView } from './readiness';
 import { nextRetry, resumesSince, retryable } from './resume';
 import { readSchedule } from './schedule';
-import { runFolders } from './status';
 import { roleOf } from './steps';
 import { type Attempt, type Estimate, type WeekRollup, attempts, estimate, rollups } from './usage';
 import { type Job, nextJob } from './work';

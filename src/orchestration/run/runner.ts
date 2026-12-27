@@ -36,6 +36,7 @@ import { acquire, aliveLocks, heartbeat, type Lock, release, setChild } from './
 import { alive, killTree } from './proc';
 import { grantFor } from './roles';
 import { blockHalt } from './agent-block';
+import { fileRecurringHalt } from './recurring-halt';
 import {
   envFor,
   execStep as realExecStep,
@@ -48,8 +49,9 @@ import {
 import { type ReleaseContext, releaseLoop } from './release';
 import { sendDraftRequest, sendReleaseRequest } from './requests';
 import type { Mailer } from './mailer';
-import { type ReviewNote, currentBuild, loadLedger, noteLine, openOutput } from '../../modules/publishing';
+import { type ReviewNote, currentBuild, loadLedger, mainOutput, noteLine, openOutput } from '../../modules/publishing';
 import { parseNoteLine } from './replies';
+import { PERSON_HALTS, classifyReview, annotateReview, draftOutcome, reviewBriefOf } from './review-outcome';
 
 export interface RunHooks {
   snapshot?: () => void;
@@ -83,6 +85,8 @@ export interface RunOptions {
   releaseMail?: ReleaseContext['mail'];
   /** Tests override automation.json's review.draft. */
   policy?: ReleaseContext['policy'];
+  /** The bound on each `orch` call a recurring halt makes (tests shorten it); default 30 s. */
+  orchTimeoutMs?: number;
 }
 
 /** Under the story's run folder: the change request the last notes pass answered (its build and notes). */
@@ -175,7 +179,6 @@ export interface RunResult {
   restart?: true;
 }
 
-const PERSON_HALTS = new Set(['revision-limit', 'story-left', 'no-institution', 'published']);
 /** What no phase 0 child writes: the store, the documents and the public record stay protected in the child scope
  *  too (a planted component could run inside a validator; layer 1 already denies agents these paths). */
 const CHILD_DENY = [
@@ -302,6 +305,24 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
   let stepNo = readJournal(dir).length;
   let lastKey: string | null = null;
   let attempt = 0;
+  /** Review lines waiting for the board's next answer that is not only checks (ticket 0714), and the draft reviews
+   *  the release loop ran, read from their output's ledger when the loop returns. In memory only. */
+  let pendingReviews: { line: number; brief: string }[] = [];
+  let pendingDrafts: { line: number; storyId: string; since: string }[] = [];
+  const flushReviews = () => {
+    for (const p of pendingReviews) annotateReview(dir, p.line, p.brief, 'unknown', a);
+    pendingReviews = [];
+  };
+  const settleDrafts = () => {
+    for (const p of pendingDrafts) {
+      const short = shortOf(p.storyId);
+      const ledger = loadLedger(topic, short?.parent ?? p.storyId, root);
+      const id = short ? `short:${short.slug}` : ledger && mainOutput(ledger);
+      const events = (id && ledger?.outputs[id]?.events) || [];
+      annotateReview(dir, p.line, 'draft-review.md', draftOutcome(events, p.since), a);
+    }
+    pendingDrafts = [];
+  };
 
   const halt = (
     kind: RunHaltKind,
@@ -331,6 +352,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       ...(extra.cause && { cause: extra.cause }),
       ...(extra.notBefore && { notBefore: extra.notBefore }),
     });
+    fileRecurringHalt(a, h, { root, dir, env: o.env, timeoutMs: o.orchTimeoutMs, journal });
+    flushReviews();
     clearInterval(beat);
     release(dir, lock);
     return { outcome: 'halted', stage: board.stage, halt: h, iterations, costUsd: cost };
@@ -377,6 +400,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     return null;
   };
   const close = (board: BoardNext): RunResult => {
+    flushReviews();
     clearHalt(dir);
     clearInterval(beat);
     release(dir, lock);
@@ -458,11 +482,12 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       ctx.budgetUsd = perAgent;
       ctx.attempts = { dir, line: nextLine(dir), runId }; // the journal line below is the next one
     }
+    const since = stamp(); // before the step: a draft decision recorded during it or after it counts
     const out = await exec(a, step, ctx);
     setChild(dir, lock, null);
     cost += out.costUsd;
     if (out.costUsd) addSpend(root, isoWeek(new Date(now())), out.costUsd);
-    journal({
+    const line = journal({
       stage: n.stage,
       next: n.next,
       step: step.text.split('\n')[0].slice(0, 200),
@@ -470,6 +495,11 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       attempt: 1,
       ...outcomeFields(out),
     });
+    // a draft review is read from its output's ledger when the loop returns; a Shorts review has no answer after it
+    const brief = reviewBriefOf(step);
+    if (brief === 'draft-review.md')
+      pendingDrafts.push({ line, storyId: /^Story: (\S+)$/m.exec(step.text)?.[1] ?? storyId, since });
+    else if (brief) annotateReview(dir, line, brief, 'unknown', a);
     if (out.guardFailed)
       return halt(
         'unexpected-edit',
@@ -590,6 +620,12 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       if (routed) return routed;
       const n = ask(topic, storyId, root);
       lastBoard = n;
+      // a pending review is decided by the first answer that is not only checks
+      pendingReviews = pendingReviews.filter((p) => {
+        const outcome = classifyReview(p.brief, n);
+        if (outcome) annotateReview(dir, p.line, p.brief, outcome, a);
+        return !outcome;
+      });
       if (n.done || (o.until && n.stage === o.until)) {
         // packaged, nothing to produce: the release loop carries the group to the approval request (spec §5.3)
         if (
@@ -603,7 +639,12 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
           const settled = settle(n);
           if (settled) return settled;
           // a Short resumed by its own id releases as part of its parent's group, never as a group of its own
-          const rr = await releaseLoop(topic, shortOf(storyId)?.parent ?? storyId, a, releaseContext(n));
+          let rr: RunResult;
+          try {
+            rr = await releaseLoop(topic, shortOf(storyId)?.parent ?? storyId, a, releaseContext(n));
+          } finally {
+            settleDrafts();
+          }
           const committed = commitRelease(n);
           if (committed) return committed;
           if (rr.outcome === 'halted') return rr;
@@ -728,13 +769,14 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
         }
         let out: StepOutcome;
         let tries = 0;
+        let line = 0;
         for (;;) {
           tries++;
           out = await exec(a, step, ctx);
           setChild(dir, lock, null);
           cost += out.costUsd;
           if (out.costUsd) addSpend(root, isoWeek(new Date(now())), out.costUsd);
-          journal({
+          line = journal({
             stage: n.stage,
             next: n.next,
             step:
@@ -754,6 +796,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
             continue;
           break;
         }
+        const brief = reviewBriefOf(step);
+        if (brief) pendingReviews.push({ line, brief });
         if (out.guardFailed)
           return halt(
             'unexpected-edit',

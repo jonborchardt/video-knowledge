@@ -1,12 +1,18 @@
 // Channel credentials per commission (register D18): a commission with its own OAuth client file resolves to it,
 // one without falls back to the single default; the consent flow writes the refresh token into the commission's
 // file and leaves the default untouched.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readJson } from '../../../shared/io';
 import { credentialsVar, loadCredentials, saveRefreshToken } from '../youtube';
+
+// chmodSync is spied (delegating to the real one) so the 0600 call is checked on Windows too, where the mode reads 0666.
+vi.mock('node:fs', async (importActual) => {
+  const fs = await importActual<typeof import('node:fs')>();
+  return { ...fs, chmodSync: vi.fn(fs.chmodSync) };
+});
 
 let root = '';
 afterEach(() => root && rmSync(root, { recursive: true, force: true }));
@@ -57,5 +63,14 @@ describe('loadCredentials per commission', () => {
     expect(readJson<{ refresh_token?: string }>(join(root, 'default.json'))!.refresh_token).toBeUndefined();
     expect(loadCredentials(root, env, { commission: 'spending' }).refreshToken).toBe('tok-spending');
     expect(() => loadCredentials(root, env, { commission: 'public-health' })).toThrow(/no refresh token/);
+  });
+  it('the token store ends at mode 0600 even when the file existed with another mode', () => {
+    root = mkdtempSync(join(tmpdir(), 'vk-creds-'));
+    const store = join(root, 'spending.json');
+    writeFileSync(store, client('spending'));
+    chmodSync(store, 0o644);
+    saveRefreshToken(store, 'tok');
+    expect(chmodSync).toHaveBeenLastCalledWith(store, 0o600);
+    if (process.platform !== 'win32') expect(statSync(store).mode & 0o777).toBe(0o600);
   });
 });

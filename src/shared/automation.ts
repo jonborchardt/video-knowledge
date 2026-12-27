@@ -42,6 +42,8 @@ export interface Automation {
     research: boolean;
     maintenance: boolean;
     social: boolean;
+    /** A recurring `defect`/`recoverable` run halt files one orch ticket (run/recurring-halt.ts, ticket 0713). */
+    recurringTickets: boolean;
   };
   clone: string | null;
   git: { commitOn: 'main' | 'produce-branch' };
@@ -112,6 +114,7 @@ export const DEFAULTS: Automation = {
     research: false,
     maintenance: false,
     social: false,
+    recurringTickets: false,
   },
   clone: null,
   git: { commitOn: 'main' },
