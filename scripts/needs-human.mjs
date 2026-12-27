@@ -1,16 +1,12 @@
 // orch's humanReview command (factory.json): exit 0 lets orch merge a verified head where the user opted in, any
 // other exit leaves the merge to a person, with the first lines printed here as the reason. It reads only the names
-// of the files a job changed against its merge base (ORCH_REVIEW_BASE, set by orch verify). The list is where a
-// person's authority, an agent's containment or public content lives; orch itself already holds factory.json,
+// of the files a job changed against its merge base (ORCH_REVIEW_BASE, set by orch verify). The list is what
+// reaches the public or cannot be undone: posting, the publisher's pages, content, URLs, deployment and backup. Agent,
+// automation and release code merges on review and CI (Jon, 2026-12-27). orch itself already holds factory.json,
 // .github/workflows/ and this file. Try it by hand: ORCH_REVIEW_BASE=<commit> node scripts/needs-human.mjs
 import { execFileSync } from 'node:child_process';
 
 const GUARDED = [
-  [/^src\/orchestration\/run\/(roles|guard|agent|steps)\.ts$/, 'agent containment'],
-  [/^\.claude\/(hooks\/|settings)/, 'agent containment'],
-  [/^(automation|readiness)\.json$/, 'the automation policy and the readiness record'],
-  [/^src\/shared\/(automation|approver|redact|request)\.ts$/, 'the automation policy, approvers and redaction'],
-  [/^src\/orchestration\/run\/(launch|inbox|replies|publish-due|tick|release|readiness)\.ts$/, 'release and go-live'],
   [/^src\/modules\/(publishing|social|mail)\/(?!tests\/|README)/, 'publishing, posting and mail'],
   [/^src\/pages\/(privacy|terms|publishing)\./, "the publisher's own pages"],
   [/^(topics|proposals|music)\//, 'content, which never lands through a factory job'],
