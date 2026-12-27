@@ -8,7 +8,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { DEFAULTS } from '../../src/shared/automation';
 import { scriptDir } from '../../src/shared/io';
 import { type Halt, appendJournal, readHalt, runDir, writeHalt } from '../../src/orchestration/run/journal';
-import { dueResumes, retryable, stuckRows } from '../../src/orchestration/run/resume';
+import { dueResumes, resumesSince, retryable, stuckRows } from '../../src/orchestration/run/resume';
+import type { AgentCause } from '../../src/orchestration/run/agent-cause';
+import { readFileSync } from 'node:fs';
 import { statusOf } from '../../src/orchestration/run/status';
 import { topicRunFolder } from '../../src/orchestration/run/topic-runner';
 
@@ -222,6 +224,8 @@ describe('dueResumes', () => {
     const due = (t: number) => dueResumes(a, root, { now: () => t, rows: rows(root), ask });
     expect(rows(root).map((r) => r.storyId)).toContain('research');
     expect(due(T0 + min(15))).toEqual([]); // retryable and past the first backoff: still not a story resume
+    writeHalt(dir, halt({ retryable: true, notBefore: new Date(T0 + min(5)).toISOString() }));
+    expect(due(T0 + min(15))).toEqual([]); // past a usage limit's reset (ticket 0709): still not a story resume
     writeHalt(dir, halt({ kind: 'needs-person', why: 'no approved proposal' }));
     expect(due(T0 + min(1000))).toEqual([]); // a person's halt whose board answer moved
     writeHalt(dir, halt({ kind: 'budget', why: 'week spent', at: '2026-11-04T10:00:00.000Z' }));
@@ -267,5 +271,139 @@ describe('stuck locks', () => {
     expect(h.kind).toBe('timeout');
     expect(h.why).toMatch(/killed \(pid 4242\)/);
     expect(h.unblock.text).toBe('npm run run -- story heat-pumps decision:a');
+  });
+});
+
+// Ticket 0709: a usage limit, a rate limit or an unreachable API halts retryable; a reset sets notBefore, the rest
+// follows the backoff array, and twelve hours of waiting in a row hand the halt to a person.
+describe('waiting halts', () => {
+  const usage: AgentCause = {
+    cause: 'usage-limit',
+    resetsAt: '9pm',
+    resetsAtIso: new Date(T0 + min(120)).toISOString(),
+  };
+  const rate: AgentCause = { cause: 'rate-limit' };
+  const unreachable: AgentCause = { cause: 'api-unreachable' };
+  const waitHalt = (at: number, cause: AgentCause, notBefore?: string): Halt =>
+    halt({
+      kind: 'step-failed',
+      why: `${cause.cause} at a step`,
+      retryable: true,
+      cause,
+      at: new Date(at).toISOString(),
+      ...(notBefore && { notBefore }),
+    });
+  const waitLine = (at: number, cause: AgentCause | null, notBefore?: string) => ({
+    ...entry(at, 'r', 'halt', 'step-failed'),
+    ...(cause && { cause }),
+    ...(notBefore && { notBefore }),
+  });
+  const due = (root: string, t: number) => dueResumes(a, root, { now: () => t, rows: rows(root), ask: same });
+
+  it('a usage limit with a reset is due at notBefore, not before, and never spends the backoff', () => {
+    const root = fresh();
+    const dir = runDir(T, S, root);
+    const nb = new Date(T0 + min(121)).toISOString();
+    appendJournal(dir, waitLine(T0, usage, nb));
+    writeHalt(dir, waitHalt(T0, usage, nb));
+    expect(due(root, T0 + min(15))).toEqual([]);
+    expect(due(root, T0 + min(120))).toEqual([]);
+    expect(due(root, T0 + min(121)).map((d) => d.why)).toEqual(['backoff']);
+    // five more resumes into the same limit: still waiting on the reset, never retries-spent
+    for (let i = 1; i <= 5; i++) {
+      appendJournal(dir, entry(T0 + min(121 * i), 'r', 'resume'));
+      appendJournal(dir, waitLine(T0 + min(121 * i + 1), usage, nb));
+    }
+    writeHalt(dir, waitHalt(T0 + min(606), usage, nb));
+    expect(resumesSince(dir, readHalt(dir)!)).toBe(0);
+    expect(due(root, T0 + min(607))).toHaveLength(1);
+    expect(readHalt(dir)!.kind).toBe('step-failed');
+  });
+  it('a rate limit after a reset halt starts the backoff at its first step', () => {
+    const root = fresh();
+    const dir = runDir(T, S, root);
+    const nb = new Date(T0 + min(121)).toISOString();
+    appendJournal(dir, waitLine(T0, usage, nb));
+    appendJournal(dir, entry(T0 + min(122), 'r', 'resume'));
+    appendJournal(dir, waitLine(T0 + min(123), rate));
+    writeHalt(dir, waitHalt(T0 + min(123), rate));
+    expect(resumesSince(dir, readHalt(dir)!)).toBe(0);
+    expect(due(root, T0 + min(123 + 14))).toEqual([]);
+    expect(due(root, T0 + min(123 + 15))).toHaveLength(1);
+  });
+  it('three rate-limit or unreachable results follow 15, 60, 240 minutes, then retries-spent', () => {
+    const root = fresh();
+    const dir = runDir(T, S, root);
+    const causes = [unreachable, rate, unreachable];
+    const waits = [15, 60, 240];
+    let t = T0;
+    for (let i = 0; i < 3; i++) {
+      if (i) appendJournal(dir, entry(t - min(1), 'r', 'resume'));
+      appendJournal(dir, waitLine(t, causes[i]));
+      writeHalt(dir, waitHalt(t, causes[i]));
+      expect(due(root, t + min(waits[i] - 1))).toEqual([]);
+      expect(due(root, t + min(waits[i]))).toHaveLength(1);
+      t += min(waits[i] + 2);
+    }
+    appendJournal(dir, entry(t - min(1), 'r', 'resume'));
+    appendJournal(dir, waitLine(t, unreachable));
+    writeHalt(dir, waitHalt(t, unreachable));
+    expect(due(root, t + min(1000))).toEqual([]);
+    expect(readHalt(dir)!.kind).toBe('retries-spent');
+  });
+  it('a usage limit without a usable reset follows the backoff; an ordinary retryable halt counts in the same series', () => {
+    const root = fresh();
+    const dir = runDir(T, S, root);
+    const noReset: AgentCause = { cause: 'usage-limit', resetsAt: null, resetsAtIso: null };
+    appendJournal(dir, waitLine(T0, noReset));
+    appendJournal(dir, entry(T0 + min(16), 'r', 'resume'));
+    appendJournal(dir, waitLine(T0 + min(17), rate));
+    appendJournal(dir, entry(T0 + min(80), 'r', 'resume'));
+    appendJournal(dir, waitLine(T0 + min(81), null)); // a YouTube transient: no cause
+    writeHalt(
+      dir,
+      halt({ kind: 'step-failed', why: 'youtube 503', retryable: true, at: new Date(T0 + min(81)).toISOString() }),
+    );
+    expect(due(root, T0 + min(81 + 239))).toEqual([]);
+    expect(due(root, T0 + min(81 + 240))).toHaveLength(1);
+    appendJournal(dir, entry(T0 + min(330), 'r', 'resume'));
+    appendJournal(dir, waitLine(T0 + min(331), noReset));
+    writeHalt(dir, waitHalt(T0 + min(331), noReset));
+    expect(due(root, T0 + min(2000))).toEqual([]);
+    expect(readHalt(dir)!.kind).toBe('retries-spent');
+  });
+  it('twelve hours of waiting in a row become one retries-spent a person sees, written once', () => {
+    const root = fresh();
+    const dir = runDir(T, S, root);
+    const far = new Date(T0 + min(20 * 60)).toISOString(); // a reset past the bound
+    appendJournal(dir, { ...entry(T0 - min(5), 'r', 'resume'), kind: 'prompt', step: 'agent', error: 'bad file' });
+    appendJournal(dir, waitLine(T0, usage, new Date(T0 + min(121)).toISOString()));
+    appendJournal(dir, entry(T0 + min(122), 'r', 'resume'));
+    appendJournal(dir, { ...entry(T0 + min(123), 'r', 'resume'), kind: 'prompt', step: 'agent', cause: usage });
+    appendJournal(dir, waitLine(T0 + min(124), usage, far));
+    writeHalt(dir, waitHalt(T0 + min(124), usage, far));
+    expect(due(root, T0 + min(12 * 60 - 1))).toEqual([]);
+    expect(readHalt(dir)!.kind).toBe('step-failed');
+    expect(due(root, T0 + min(12 * 60))).toEqual([]);
+    const spent = readHalt(dir)!;
+    expect(spent.kind).toBe('retries-spent');
+    expect(spent.retryable).toBeUndefined();
+    expect(spent.notBefore).toBeUndefined();
+    expect(spent.why).toMatch(/waited 12 hours in a row .* on usage-limit/);
+    expect(retryable(spent)).toBe(false);
+    const bytes = readFileSync(join(dir, 'halt.json'), 'utf8');
+    expect(due(root, T0 + min(30 * 60))).toEqual([]);
+    expect(readFileSync(join(dir, 'halt.json'), 'utf8')).toBe(bytes);
+  });
+  it('a prompt that did not end on a limit starts the twelve hours again', () => {
+    const root = fresh();
+    const dir = runDir(T, S, root);
+    appendJournal(dir, waitLine(T0, rate));
+    appendJournal(dir, entry(T0 + min(16), 'r', 'resume'));
+    appendJournal(dir, { ...entry(T0 + min(600), 'r', 'resume'), kind: 'prompt', step: 'agent' }); // it ran
+    appendJournal(dir, waitLine(T0 + min(601), rate));
+    writeHalt(dir, waitHalt(T0 + min(601), rate));
+    expect(due(root, T0 + min(12 * 60 + 10))).toHaveLength(1); // the backoff, not the bound
+    expect(readHalt(dir)!.kind).toBe('step-failed');
   });
 });

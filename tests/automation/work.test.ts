@@ -89,6 +89,11 @@ describe('nextJob', () => {
     expect(next({ ...research, enabled: { ...research.enabled, research: false } }, T0 + min(15))).toBeNull();
     writeHalt(dir, halt({ kind: 'needs-person', why: 'no approved proposal' }));
     expect(next(research, T0 + min(10_000))).toBeNull(); // a person's halt, at any time
+    // a usage limit's reset (ticket 0709): not before notBefore, whatever the backoff says
+    const reset = new Date(T0 + min(120)).toISOString();
+    writeHalt(dir, halt({ kind: 'step-failed', retryable: true, notBefore: reset }));
+    expect(next(research, T0 + min(60))).toBeNull();
+    expect(next(research, T0 + min(120))).toMatchObject({ kind: 'topic', topic: slug });
     writeHalt(dir, halt());
     for (let i = 0; i < 3; i++) {
       const at = (m: number) => new Date(T0 - min(100 - m)).toISOString();
@@ -199,5 +204,21 @@ describe('work', () => {
     });
     expect(idle.outcome).toBe('idle');
     expect(ran).toEqual([]);
+  });
+  it('a due entry for a topic run (the row `research`) is never a story resume: a topic job brings it back', async () => {
+    const root = fresh();
+    writeSchedule(root, { due: [due('research')] });
+    const quiet = { pick: () => null, topics: () => [], scans: () => [] };
+    const research = { ...on, enabled: { ...on.enabled, research: true } };
+    expect(nextJob(on, root, quiet)).toBeNull();
+    expect(nextJob(research, root, quiet)).toBeNull();
+    const stories: string[] = [];
+    const r = await work(research, root, {
+      ...quiet,
+      now: () => 0,
+      runStory: async (_t, s) => (stories.push(s), done()),
+    });
+    expect(r.outcome).toBe('idle');
+    expect(stories).toEqual([]);
   });
 });

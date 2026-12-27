@@ -26,20 +26,25 @@ import type { Step } from '../production';
 import { guard as realGuard, snapshot as realSnapshot, type TreeSnapshot } from './guard';
 import {
   type Halt,
+  type HaltExtra,
   type JournalEntry,
   type RunHaltKind,
   TOPIC_RUN_DIR,
   appendJournal,
   nextLine,
   clearHalt,
+  haltFields,
+  isWaiting,
   readJournal,
   topicRunDir,
+  waitingHalt,
   writeHalt,
   writeValidateLog,
 } from './journal';
 import { type Lock, acquire, heartbeat, release, setChild } from './lock';
 import { killTree } from './proc';
 import { blockHalt } from './agent-block';
+import { fileRecurringHalt } from './recurring-halt';
 import { type RoleGrant, grantFor } from './roles';
 import { type RunResult, addSpend, isoWeek, runValidate, weekSpend } from './runner';
 import { claimEdit, claimedBy } from '../../modules/topic-discovery';
@@ -240,10 +245,35 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
     pendingReviews = [];
   };
 
-  const halt = (kind: RunHaltKind, why: string, unblock: Halt['unblock'], n: TopicNext): RunResult => {
-    const h: Halt = { kind, stage: n.stage, why, unblock, at: stamp(), runId, board: { stage: n.stage, next: n.next } };
+  const halt = (
+    kind: RunHaltKind,
+    why: string,
+    unblock: Halt['unblock'],
+    n: TopicNext,
+    extra: HaltExtra = {},
+  ): RunResult => {
+    const h: Halt = {
+      kind,
+      stage: n.stage,
+      why,
+      unblock,
+      at: stamp(),
+      runId,
+      board: { stage: n.stage, next: n.next },
+      ...haltFields(extra),
+    };
     writeHalt(dir, h);
-    journal({ stage: n.stage, next: n.next, step: kind, kind: 'halt', attempt, error: why });
+    journal({
+      stage: n.stage,
+      next: n.next,
+      step: kind,
+      kind: 'halt',
+      attempt,
+      error: why,
+      ...(extra.cause && { cause: extra.cause }),
+      ...(extra.notBefore && { notBefore: extra.notBefore }),
+    });
+    fileRecurringHalt(a, h, { root, dir, env: o.env, journal });
     flushReviews();
     clearInterval(beat);
     release(dir, lock);
@@ -577,6 +607,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
                 const b = blockHalt(root, out, now());
                 if (b) return halt('agent-blocked', b.why, b.unblock, n);
               }
+            if (results.some((x) => isWaiting(x.cause))) break; // the next slice would only meet the same limit
           }
           const guarded = outs.find((x) => x.guardFailed);
           if (guarded)
@@ -588,6 +619,13 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
             );
           const failed = outs.find((x) => !x.ok);
           if (brief === 'extract.md') markExtracted([...skipped, ...pending.filter((_, k) => outs[k]?.ok)]);
+          // an agent that ended on the machine's condition (a usage limit, a rate limit, an unreachable API) was no
+          // attempt: the run stops retryable before any round counter moves, whatever the brief tolerates
+          const waiting = outs.findIndex((x) => isWaiting(x.cause));
+          if (waiting >= 0) {
+            const w = waitingHalt(outs[waiting].cause!, now(), pending[waiting].text);
+            return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- topic ${topic}` }, n, w.extra);
+          }
           if (brief === 'studies.md') {
             const r = readJson<StudiesRounds>(join(dir, STUDIES_ROUNDS_FILE)) ?? { rounds: [] };
             r.rounds.push({ at: stamp(), added: countDocs(topic, root) - docsBefore });

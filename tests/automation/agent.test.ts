@@ -1,9 +1,17 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AGENT_ROLES, loadAutomation } from '../../src/shared/automation';
-import { agentArgs, agentEnv, parseResult, runAgent, UNATTENDED, usageOf } from '../../src/orchestration/run/agent';
+import {
+  agentArgs,
+  agentEnv,
+  ENV_BASE,
+  parseResult,
+  runAgent,
+  UNATTENDED,
+  usageOf,
+} from '../../src/orchestration/run/agent';
 import { CONTENT_ROLES, deniedFor, grantFor } from '../../src/orchestration/run/roles';
 
 const tmp = mkdtempSync(join(tmpdir(), 'vk-agent-'));
@@ -123,6 +131,54 @@ describe('agentEnv', () => {
     expect(agentEnv({ OPENAI_API_KEY: 'o' }, grantFor('writer', subject)).OPENAI_API_KEY).toBeUndefined();
     expect(env.VK_WRITABLE).toContain('script.json');
     expect(env.VK_SHELL).toBe('');
+  });
+  it('is an allow-list: the named variables, the token and the five it sets, so an unknown secret is absent', () => {
+    const env = agentEnv(
+      {
+        PATH: '/bin',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok',
+        HOME: '/home/u',
+        WATCHER_DIR: '../w',
+        CLOUDFLARE_API_TOKEN: 'c',
+        GH_TOKEN: 'g',
+        ACME_SIGNING_SECRET: 'a',
+        ANTHROPIC_API_KEY: 'k',
+        MAIL_USER: 'm',
+        NODE_OPTIONS: '--import x',
+        VK_UNKNOWN: '1',
+      },
+      grantFor('writer', subject),
+    );
+    expect(Object.keys(env).sort()).toEqual(
+      [
+        'PATH',
+        'HOME',
+        'WATCHER_DIR',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'CI',
+        'VK_AGENT',
+        'VK_NO_DOTENV',
+        'VK_WRITABLE',
+        'VK_SHELL',
+      ].sort(),
+    );
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok');
+    for (const k of ['CLOUDFLARE_API_TOKEN', 'GH_TOKEN', 'ACME_SIGNING_SECRET']) expect(k in env).toBe(false);
+    expect('CLAUDE_CODE_OAUTH_TOKEN' in agentEnv({ PATH: '/bin' }, grantFor('writer', subject))).toBe(false);
+  });
+  it('a Windows-cased name passes under the casing it came with', () => {
+    const env = agentEnv({ Path: 'C:\\bin', SystemRoot: 'C:\\Windows', gh_token: 'g' }, grantFor('writer', subject));
+    expect(env.Path).toBe('C:\\bin');
+    expect(env.SystemRoot).toBe('C:\\Windows');
+    expect('PATH' in env).toBe(false);
+    expect('gh_token' in env).toBe(false);
+  });
+  it('the list holds exact names only: no pattern, no credential family, no duplicate', () => {
+    for (const k of ENV_BASE) {
+      expect(k).toMatch(/^[A-Za-z_][A-Za-z0-9_()]*$/);
+      expect(k).not.toMatch(/^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)|KEY|TOKEN|SECRET|PASSWORD/i);
+    }
+    expect(new Set(ENV_BASE.map((k) => k.toUpperCase())).size).toBe(ENV_BASE.length);
   });
 });
 
@@ -256,10 +312,58 @@ describe('runAgent (with the fake claude)', () => {
     expect(cut.startsWith('[redacted]b')).toBe(true);
     expect(cut).not.toMatch(/hunter|SECRET|value/);
   });
+  it("the stderr tail redacts the agent's own token", async () => {
+    const token = 'sk-ant-oat01-fake-token-value';
+    const s = scenario('stderr-token', [{ match: 'write', actions: [], cost: 0, log: `login ${token} refused` }]);
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: s, CLAUDE_CODE_OAUTH_TOKEN: token };
+    expect((await runAgent(fake, req(), { env })).stderrTail).toBe('login [redacted] refused\n');
+  });
   it('an action writes a file relative to cwd and a resume keeps the id', async () => {
     const s = scenario('write', [{ match: 'write', actions: [{ write: 'out.txt', text: 'hi' }], cost: 0.1 }]);
     const r = await runAgent(fake, req({ resume: 'fake-keep' }), { env: { ...process.env, FAKE_CLAUDE_SCENARIO: s } });
     expect(readFileSync(join(tmp, 'out.txt'), 'utf8')).toBe('hi');
     expect(r.sessionId).toBe('fake-keep');
+  });
+});
+
+describe('runAgent sign-in token (ticket 0729: --setting-sources project skips the user settings)', () => {
+  const homeWith = (name: string, settings?: string) => {
+    const home = join(tmp, `home-${name}`);
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    if (settings !== undefined) writeFileSync(join(home, '.claude', 'settings.json'), settings);
+    return home;
+  };
+  const parent = (s: string, over: NodeJS.ProcessEnv = {}) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, FAKE_CLAUDE_SCENARIO: s, ...over };
+    if (!('CLAUDE_CODE_OAUTH_TOKEN' in over)) delete env.CLAUDE_CODE_OAUTH_TOKEN; // the test machine may export it
+    return env;
+  };
+  const dumped = async (name: string, home: string, over: NodeJS.ProcessEnv = {}) => {
+    const dump = join(tmp, `env-${name}.json`);
+    const s = scenario(`token-${name}`, [{ match: 'write', actions: [], cost: 0, dumpEnv: dump }]);
+    const r = await runAgent(fake, req(), { env: parent(s, over), home });
+    expect(r.ok).toBe(true);
+    return JSON.parse(readFileSync(dump, 'utf8')) as Record<string, string>;
+  };
+  const settings = JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'settings-token-0729' } });
+
+  it('a token only in the user settings reaches the child', async () => {
+    const env = await dumped('settings', homeWith('settings', settings));
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('settings-token-0729');
+  });
+  it('the parent environment wins over the user settings', async () => {
+    const env = await dumped('parent', homeWith('parent', settings), { CLAUDE_CODE_OAUTH_TOKEN: 'parent-token-0729' });
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('parent-token-0729');
+  });
+  it('no settings file, or a malformed one, is no token and never an error', async () => {
+    expect((await dumped('none', homeWith('none'))).CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect((await dumped('bad', homeWith('bad', '{not json'))).CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    const nonString = homeWith('num', JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 42 } }));
+    expect((await dumped('num', nonString)).CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+  it('the user-settings token is redacted from the stderr tail', async () => {
+    const s = scenario('token-stderr', [{ match: 'write', actions: [], cost: 0, log: 'auth settings-token-0729 bad' }]);
+    const r = await runAgent(fake, req(), { env: parent(s), home: homeWith('stderr', settings) });
+    expect(r.stderrTail).toBe('auth [redacted] bad\n');
   });
 });

@@ -173,13 +173,17 @@ describe('the writers (AC1, AC2, AC3)', () => {
     expect(second.r.halt?.kind).toBe('agent-blocked');
     expect(readBlock(root)).toMatchObject({ cause: 'signed-out', at: new Date(T0).toISOString() });
   });
-  it('a near reset, a rate limit or an outage writes no block and the run goes on as before', async () => {
-    for (const cause of [usage(new Date(T0 + 12 * H).toISOString()), { cause: 'rate-limit' as const }]) {
+  it("a near reset, a rate limit or an outage writes no block: the run halts retryable waiting on it (ticket 0709's)", async () => {
+    for (const cause of [
+      usage(new Date(T0 + 12 * H).toISOString()),
+      { cause: 'rate-limit' as const },
+      { cause: 'api-unreachable' as const },
+    ]) {
       const root = fresh();
       const { r, agents } = await story(root, S1, failed(cause));
       expect(existsSync(blockPath(root))).toBe(false);
-      expect(r.halt?.kind).toBe('no-progress');
-      expect(agents).toBeGreaterThan(1);
+      expect(r.halt).toMatchObject({ kind: 'step-failed', retryable: true, cause });
+      expect(agents).toBe(1);
     }
     const root = fresh();
     const far = await story(root, S1, failed(usage(new Date(T0 + 12 * H + 60_000).toISOString())));

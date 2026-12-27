@@ -87,6 +87,7 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
   const due: DueResume[] = readSchedule(root).due ?? [];
   if (storyRoom)
     for (const d of due) {
+      if (d.storyId === 'research') continue; // never a story resume: a topic job brings it back (`topicJobs`)
       if (publishedAt(d.topic, d.storyId, root)) continue; // live: nothing left to resume
       const job: Job = { kind: 'resume', topic: d.topic, storyId: d.storyId, why: `due resume (${d.why})` };
       if (!skip.some((s) => sameJob(s, job))) return job;
