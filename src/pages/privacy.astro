@@ -2,13 +2,14 @@
 // OWNER APPROVAL: Jon approves this text before the compliance form is submitted (plan 1.5, H3).
 // Out of character, on purpose, like About's Publisher section: plain type, the real publisher, no seal. Every statement
 // must stay true of the code: no analytics, cookies, forms or accounts on the site; the publishing tool in the repository
-// (src/modules/publishing/youtube.ts, src/modules/publishing/uploader.ts) is the only YouTube API client, and /publishing/ describes it.
+// (src/modules/publishing/youtube.ts, src/modules/publishing/uploader.ts) and the analytics reader
+// (src/modules/audience/youtube-analytics.ts, read-only) are the only YouTube API clients, and /publishing/ describes both.
 import Base from '../layouts/Base.astro';
 import { author, site } from '../config/site';
 import { breadcrumbJsonLd } from '../modules/website';
 import { href } from '../lib/url';
 
-const REVISED = 'October 27, 2026';
+const REVISED = 'December 27, 2026';
 const h2 = 'mt-10 mb-3 text-featured font-bold';
 const p = 'mt-3 max-w-prose';
 const list = 'mt-3 grid list-disc gap-2.5 pl-[1.2em] [&>li]:max-w-prose';
@@ -55,16 +56,25 @@ const list = 'mt-3 grid list-disc gap-2.5 pl-[1.2em] [&>li]:max-w-prose';
       The publisher's separate <a href={href('/publishing/')}>publishing tool</a> uses YouTube API Services, only on the channels
       the publisher authorizes, to upload and manage the publication's videos. That data is used for nothing else, never sold
       or used for advertising. The authorization stays on the publisher's computer (deleted on request); a log of each step,
-      with video ids, is in the public repository. Revoke access on the
-      <a href="https://security.google.com/settings/security/permissions">Google security settings page</a>. See the
-      <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the
+      with video ids, is in the public repository. Revoke access on the{' '}
+      <a href="https://security.google.com/settings/security/permissions">Google security settings page</a>. See the{
+        ' '
+      }
+      <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the{' '}
       <a href="http://www.google.com/policies/privacy">Google Privacy Policy</a>.
+    </p>
+    <p class={p}>
+      A second tool reads the channel's own aggregate analytics: views, watch time, average view duration and percentage
+      viewed, subscribers gained and lost, and each video's audience retention. It has its own read-only permission (<code
+        >yt-analytics.readonly</code
+      >), kept apart from the publishing one, and never writes to the channel. The numbers are stored on the publisher's
+      computer and in the public repository as aggregate counts per video; they hold no data about any viewer.
     </p>
 
     <h2 class={h2} id="contact">Questions, complaints and requests</h2>
     <p class={p}>
       Raise them in the <a href={`${site.repo}/issues`}>repository's issues</a>. Issues are public, so leave personal
-      details out; for anything private, send the publisher a message on
+      details out; for anything private, send the publisher a message on{' '}
       <a href={author.links.LinkedIn}>LinkedIn</a> instead. A change to this policy is recorded in the repository's history.
     </p>
   </div>
