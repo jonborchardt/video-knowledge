@@ -25,6 +25,7 @@ import { guard as realGuard, snapshot as realSnapshot, type TreeSnapshot, guardW
 import {
   type Halt,
   type JournalEntry,
+  annotateJournal,
   appendJournal,
   nextLine,
   readHalt,
@@ -36,6 +37,7 @@ import { type RoleGrant, grantFor } from './roles';
 import { addSpend, isoWeek, weekSpend } from './runner';
 import { sendCorrectionRequest } from './requests';
 import { type StepContext, type StepOutcome, execStep as realExecStep, outcomeFields } from './steps';
+import { type ReviewOutcome, reviewRecord } from './review-outcome';
 
 export const ARTICLE_BRIEF = 'src/modules/article/briefs/article.md';
 export const ARTICLE_REVIEW_BRIEF = 'src/modules/article/briefs/article-review.md';
@@ -78,7 +80,15 @@ export async function articleWork(
   const actions: string[] = [];
   const halted: string[] = [];
   const stories = d.stories ?? releasedStories(topic, root);
+  // the reviewer's line, decided by what the pass does next for the same story (ticket 0714); never a review file
+  let pending: { dir: string; line: number; mode: string } | null = null;
+  const settle = (outcome: ReviewOutcome, mode?: string) => {
+    if (!pending || (mode && pending.mode !== mode)) return;
+    annotateJournal(pending.dir, pending.line, reviewRecord('article-review.md', outcome, a));
+    pending = null;
+  };
   for (const storyId of stories) {
+    settle('unknown');
     if (!loadArticleRelease(topic, storyId, root)) continue;
     const dir = runDir(topic, storyId, root);
     const sdir = scriptDir(topic, storyId, root);
@@ -179,7 +189,9 @@ export async function articleWork(
       };
       const out = await exec(a, step, { ...ctxOf(role), attempts: { dir, line: nextLine(dir), runId } });
       if (out.costUsd) addSpend(root, week, out.costUsd);
-      record(step, out);
+      const line = record(step, out);
+      if (brief === ARTICLE_BRIEF) settle('sent-back'); // the correction writer after a review: the text went back
+      if (brief === ARTICLE_REVIEW_BRIEF) pending = { dir, line, mode };
       return out;
     };
     const child = async (text: string): Promise<StepOutcome> => {
@@ -263,6 +275,7 @@ export async function articleWork(
             `npm run article -- reaffirm ${topic} ${storyId} --approved-by "automated: maintenance ${runId}" --note "${review.reaffirm.why.replace(/"/g, "'")}"`,
           );
           if (re.ok) {
+            settle('passed');
             actions.push(`${topic}/${storyId}: article reaffirmed (${review.reaffirm.why})`);
             continue;
           }
@@ -338,8 +351,10 @@ export async function articleWork(
       actions.push(`${topic}/${storyId}: the correction does not pass yet (revision ${state.revisions})`);
       continue;
     }
+    settle('passed', 'correction'); // validate passed and the correction is requested
     await requestAndMail();
   }
+  settle('unknown');
   return { actions, halted };
 }
 
