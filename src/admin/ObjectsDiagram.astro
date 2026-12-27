@@ -83,11 +83,7 @@ const graph = [
   ['tool', 'tool:<id>', 'src/tools/ registry', 'matter page #tool'],
 ];
 // Each halt kind with its cause class, read from src/orchestration/halt-cause.ts.
-const withCause = (kinds: string) =>
-  kinds
-    .split(', ')
-    .map((k) => `${k} (${haltCause(k)})`)
-    .join(', ');
+const withCause = (kinds: readonly string[]) => kinds.map((k) => `${k} (${haltCause(k)})`).join(', ');
 // The words a person meets on the pages, the board and the ledger, by the object they describe: each row is one
 // closed set of values and what it means. Keep it in step with the type it names.
 const vocab: { obj: string; t: string; file: string; v: [string, string][] }[] = [
@@ -196,23 +192,23 @@ const vocab: { obj: string; t: string; file: string; v: [string, string][] }[] =
     file: 'production.ts (HaltKind)',
     v: (
       [
-        ['missing, stale', 'run the command the step names'],
-        ['blocking-findings, review-findings, review-pending', 'a writer revises, or a reviewer judges'],
-        ['revision-limit', 'three revisions spent: /produce stops; a person authorises a corrective pass'],
+        [['missing', 'stale'], 'run the command the step names'],
+        [['blocking-findings', 'review-findings', 'review-pending'], 'a writer revises, or a reviewer judges'],
+        [['revision-limit'], 'three revisions spent: /produce stops; a person authorises a corrective pass'],
         [
-          'needs-evidence, needs-graphics, graphics-review, render-check, storyboard-blocked',
+          ['needs-evidence', 'needs-graphics', 'graphics-review', 'render-check', 'storyboard-blocked'],
           'an evidence agent, a graphics builder, a visual reviewer, or a check to fix',
         ],
         [
-          'lock, qa-failed, story-left, published',
+          ['lock', 'qa-failed', 'story-left', 'published'],
           'the lock refused; QA failed; the story left the list; the video is live, nothing rebuilds it',
         ],
-        ['no-institution', 'no institution claims the topic: a person adds it to commissions in src/config/site.ts'],
+        [['no-institution'], 'no institution claims the topic: a person adds it to commissions in src/config/site.ts'],
         [
-          'look-stale',
+          ['look-stale'],
           'a packaged build drawn with an older kit or theme: a person runs video final when the video nears publication',
         ],
-      ] as [string, string][]
+      ] satisfies [string[], string][]
     ).map(([k, m]): [string, string] => [withCause(k), m]),
   },
   {
@@ -221,7 +217,7 @@ const vocab: { obj: string; t: string; file: string; v: [string, string][] }[] =
     file: 'run/journal.ts (RUN_HALT_KINDS)',
     v: HALT_CAUSES.flatMap((c): [string, string][] => {
       const kinds = RUN_HALT_KINDS.filter((k) => haltCause(k) === c);
-      return kinds.length ? [[withCause(kinds.join(', ')), HALT_CAUSE_MEANING[c]]] : [];
+      return kinds.length ? [[withCause(kinds), HALT_CAUSE_MEANING[c]]] : [];
     }),
   },
   {
