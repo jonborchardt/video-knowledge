@@ -19,10 +19,8 @@ const deny = (reason) => {
 let input;
 try {
   input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-} catch {
-  input = undefined;
-}
-if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.tool_name !== 'string' || !input.tool_name)
+} catch {}
+if (typeof input?.tool_name !== 'string' || !input.tool_name)
   deny('agent-guard: could not read the hook input (not a JSON object with a tool_name), so the call is refused');
 const toPosix = (p) => p.replaceAll('\\', '/');
 const matches = (path, pattern) => {
