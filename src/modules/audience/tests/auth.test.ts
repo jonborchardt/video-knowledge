@@ -229,6 +229,18 @@ describe('audience pull with the real client', () => {
     );
     expect(calls).toEqual(['POST https://oauth2.googleapis.com/token']);
   });
+
+  it('a 401 invalid_client (wrong client secret) keeps the raw refusal, not the no-token line', async () => {
+    const f = live();
+    write(join(f.root, '.secrets', 'spending.json'), { ...client, [TOKEN_KEY]: 'fine' });
+    const env = { YOUTUBE_OAUTH_CREDENTIALS_PATH_SPENDING: '.secrets/spending.json' };
+    const fn = (async (url: string | URL) =>
+      String(url).startsWith('https://oauth2.googleapis.com/token')
+        ? json({ error: 'invalid_client' }, 401)
+        : json({ columnHeaders: [], rows: [] })) as typeof fetch;
+    const err = await pull(analyticsClients(f.root, env, fn), { root: f.root, today }).catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/^token request refused \(401\): .*invalid_client/);
+  });
 });
 
 describe('audience auth --commission', () => {

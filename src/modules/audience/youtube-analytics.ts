@@ -60,11 +60,19 @@ async function tokenRequest(body: Record<string, string>, fetchFn: typeof fetch)
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: form(body),
   });
-  if (!r.ok)
-    throw Object.assign(
-      new Error(`token request refused (${r.status}): ${(await r.text()).replace(/\s+/g, ' ').slice(0, 200)}`),
-      { status: r.status },
-    );
+  if (!r.ok) {
+    const text = await r.text();
+    let code: unknown;
+    try {
+      code = (JSON.parse(text) as { error?: unknown }).error;
+    } catch {
+      // not JSON: no OAuth error code
+    }
+    throw Object.assign(new Error(`token request refused (${r.status}): ${text.replace(/\s+/g, ' ').slice(0, 200)}`), {
+      status: r.status,
+      code,
+    });
+  }
   return (await r.json()) as { access_token: string; refresh_token?: string; expires_in?: number };
 }
 
@@ -158,9 +166,10 @@ export function analyticsClient(
         client_secret: creds.clientSecret,
       },
       fetchFn,
-    ).catch((e: Error & { status?: number }) => {
-      // 400/401 (invalid_grant): the stored token was revoked or lapsed; the fix is a fresh consent.
-      if (e.status === 400 || e.status === 401)
+    ).catch((e: Error & { status?: number; code?: unknown }) => {
+      // Only 400 invalid_grant means the stored token was revoked or lapsed (the fix is a fresh consent); anything
+      // else, a 401 invalid_client (a wrong or rotated client secret) included, keeps Google's own answer.
+      if (e.status === 400 && e.code === 'invalid_grant')
         throw new Error(`no token: the stored analytics token was refused (expired or revoked); ${AUTH_HELP}`, {
           cause: e,
         });
