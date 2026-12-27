@@ -17,6 +17,7 @@ import {
   COR_REPLY_GUIDES,
 } from '../../modules/mail';
 import { redact } from '../../shared/redact';
+import { REDACTED_KEY } from './agent';
 import type { Mailer } from './mailer';
 import type { Halt } from './journal';
 import { AUTOMATION_DIR } from './runner';
@@ -70,10 +71,11 @@ export const unsentOutbox = (root = ROOT): OutboxEntry[] => unsentCorOutbox(root
 export const haltKey = (topic: string, storyId: string, h: Pick<Halt, 'kind' | 'why'>): string =>
   sha(`${topic}\n${storyId}\n${h.kind}\n${h.why}`).slice(0, 12);
 
-/** The secrets a mail body must never carry: every value of a secret family in the environment. */
+/** The secrets a mail body must never carry: every value of a secret family, and the agent's token, in the
+ *  environment. */
 export const secretsOf = (env: NodeJS.ProcessEnv = process.env): string[] =>
   Object.entries(env)
-    .filter(([k]) => /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/.test(k))
+    .filter(([k]) => REDACTED_KEY.test(k))
     .map(([, v]) => v ?? '')
     .filter((v) => v.length >= 4);
 

@@ -1,6 +1,7 @@
 ---
 // The OAuth application's homepage for Google's verification: what the publishing tool (src/modules/publishing/youtube.ts,
-// src/modules/publishing/uploader.ts, `npm run publish`) is and does. Out of character, like /privacy/. Every statement must stay true
+// src/modules/publishing/uploader.ts, `npm run publish`) is and does, and the read-only analytics reader beside it
+// (src/modules/audience/youtube-analytics.ts, `npm run audience`). Out of character, like /privacy/. Every statement must stay true
 // of the code; it is linked from /privacy/ only, not from the nav.
 import Base from '../layouts/Base.astro';
 import { author, site } from '../config/site';
@@ -49,18 +50,25 @@ const list = 'mt-3 grid list-disc gap-2.5 pl-[1.2em] [&>li]:max-w-prose';
 
     <h2 class={h2} id="access">Google account access</h2>
     <p class={p}>
-      The tool asks for one permission, through Google's own consent screen: YouTube's scope for managing videos and
-      captions (<code>youtube.force-ssl</code>), which uploading, editing and captioning need. It is granted only for
-      the channels the publisher connects. The authorization is kept by the tool on the publisher's computer, never by
-      this website, and can be revoked on the
+      The publishing tool asks for one permission, through Google's own consent screen: YouTube's scope for managing
+      videos and captions (<code>youtube.force-ssl</code>), which uploading, editing and captioning need. It is granted
+      only for the channels the publisher connects. The authorization is kept by the tool on the publisher's computer,
+      never by this website, and can be revoked on the{' '}
       <a href="https://security.google.com/settings/security/permissions">Google security settings page</a>.
+    </p>
+    <p class={p}>
+      A second tool reads the channel's own aggregate analytics: views, watch time, average view duration and percentage
+      viewed, subscribers gained and lost, and each video's audience retention. It asks for its own read-only permission
+      (<code>yt-analytics.readonly</code>), kept apart from the publishing one, and never writes to the channel. The
+      numbers are stored on the publisher's computer and in the public repository as aggregate counts per video; they
+      hold no data about any viewer.
     </p>
 
     <h2 class={h2} id="terms">Terms and privacy</h2>
     <p class={p}>
-      The tool uses YouTube API Services. By using it, you agree to be bound by the
-      <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. How it handles data is set out in the
-      <a href={href('/privacy/')}>privacy policy</a>, and Google's in the
+      The tool uses YouTube API Services. By using it, you agree to be bound by the{' '}
+      <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. How it handles data is set out in the{' '}
+      <a href={href('/privacy/')}>privacy policy</a>, and Google's in the{' '}
       <a href="http://www.google.com/policies/privacy">Google Privacy Policy</a>.
     </p>
 

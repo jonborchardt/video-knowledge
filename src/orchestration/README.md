@@ -30,7 +30,8 @@ The modules and their rules: `src/modules/README.md`.
 ## Phase 0: the story runner
 
 `run/runner.ts` is the loop over `boardNext` (`runStory`): it asks the board, runs each step through `steps.ts`
-(`execStep`: a `run` step is a module CLI as a timed child with only its verb's secrets, `envFor`; a `prompt` step
+(`execStep`: a `run` step is a module CLI as a timed child whose environment is an allow-list, `envFor`: the names in `ENV_BASE` of `agent.ts`
+plus its verb's secrets, nothing else; a `prompt` step
 is a budgeted `claude -p` agent under its role's grant, `agent.ts` and `roles.ts`, followed by the brief's validator,
 whose findings go back to the same session for `runs.validationRounds` rounds), journals every attempt
 (`journal.ts`: `run/journal.jsonl`, one line per step attempt; `halt.json`; the lock in `lock.ts` with the child's pid
