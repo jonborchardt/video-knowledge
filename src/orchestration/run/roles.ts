@@ -36,7 +36,8 @@ const SCENES = 'src/modules/video/remotion/scenes';
 const BESPOKE = 'src/modules/video/bespoke';
 
 export function grantFor(role: AgentRole, s: Subject): RoleGrant {
-  const none = { newFilesOnly: [], additiveOnly: [], derived: [], shell: [], deny: [], web: true };
+  // the web (WebSearch, WebFetch) only for a role whose brief uses it, named beside its grant
+  const none = { newFilesOnly: [], additiveOnly: [], derived: [], shell: [], deny: [], web: false };
   switch (role) {
     case 'writer':
       return {
@@ -90,6 +91,7 @@ export function grantFor(role: AgentRole, s: Subject): RoleGrant {
       return {
         ...none,
         writable: ['h*.json', 'sv_*.json', 'merges.json', 'distinct.json'].map((f) => `topics/${s.topic}/work/${f}`),
+        web: true, // evidence.md finds and saves the documents a verdict cites
       };
     case 'collect':
       return {
@@ -101,6 +103,7 @@ export function grantFor(role: AgentRole, s: Subject): RoleGrant {
           `topics/${s.topic}/work/sv_*.json`,
         ],
         shell: ['Bash(npm run evidence -- search *)', 'Bash(npm run evidence -- fetch-doc *)'],
+        web: true, // collect.md, studies.md and new-sources.md search for and fetch sources and studies
       };
     case 'discovery': // the slugs are the agent's to choose: new files only, so a decided proposal is never rewritten
       return {
@@ -108,11 +111,13 @@ export function grantFor(role: AgentRole, s: Subject): RoleGrant {
         writable: ['proposals/*.json'],
         newFilesOnly: ['proposals/*.json'],
         deny: ['proposals/*.review.json'], // its reviewer's file: a writer and its reviewer are different agents
+        web: true, // discover.md step 2: a web search for popular videos, posts and threads in the remit
       };
     case 'proposalReview':
-      return { ...none, writable: [`proposals/${s.slug ?? ''}.review.json`] };
+      // proposal-review.md step 4 (honesty) opens the named sources and a study to check they exist
+      return { ...none, writable: [`proposals/${s.slug ?? ''}.review.json`], web: true };
     case 'notes':
-      return { ...none, writable: [], web: false };
+      return { ...none, writable: [] };
   }
 }
 

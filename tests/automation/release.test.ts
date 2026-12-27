@@ -131,6 +131,11 @@ function staged(opts: { release?: boolean; shorts?: number } = {}) {
   const calls = () => readFakeState(fake).calls;
   return { f, a, env, fake, run, events, calls, mainSha, shorts };
 }
+/** The draft-review lines' `review` records, in journal order (ticket 0714). */
+const draftReviews = (s: { f: Fixture }) =>
+  readJournal(runDir(s.f.topic, s.f.story, s.f.root))
+    .filter((e) => /draft-review\.md/.test(e.step))
+    .map((e) => e.review);
 const publicUpdates = (calls: { method: string; args: unknown[] }[]) =>
   calls.filter(
     (c) =>
@@ -611,6 +616,8 @@ describe('the draft by policy', () => {
     expect(openOutput(s.f.topic, s.f.story, { root: s.f.root }).state.status).toBe('uploaded'); // not approved
     expect(ev.filter((e) => e.type === 'approval-requested')).toHaveLength(1);
     expect(publicUpdates(s.calls())).toEqual([]);
+    // ticket 0714: the accept is read from the ledger, although final replaced the current build before the loop returned
+    expect(draftReviews(s)).toEqual([{ brief: 'draft-review.md', outcome: 'passed', sameModel: true }]);
   }, 600_000);
 
   it('agent: a draft-review agent that meets a lapsed login records the block and halts agent-blocked, never step-failed (ticket 0710)', async () => {
@@ -747,6 +754,8 @@ describe('the draft by policy', () => {
     const reviews = prompts.filter((p) => /draft-review\.md/.test(p));
     expect(reviews).toHaveLength(2);
     expect(reviews[1]).not.toMatch(/Notes:|figure on screen is wrong/);
+    // ticket 0714: the first review sent the build back, the second (on the new build) passed it
+    expect(draftReviews(s).map((x) => x?.outcome)).toEqual(['sent-back', 'passed']);
   }, 600_000);
 
   it('agent, changes, and a notes pass that changes nothing: awaiting-person at once, never a spin to the loop cap (review finding 6)', async () => {
@@ -830,6 +839,81 @@ describe('the draft by policy', () => {
     expect(steps.some((x) => /video -- final/.test(x))).toBe(false);
     expect(s.events().filter((e) => e.type === 'changes-requested')).toHaveLength(2);
     expect(s.events().filter((e) => e.type === 'uploaded')).toEqual([]);
+    expect(draftReviews(s).map((x) => x?.outcome)).toEqual(['sent-back', 'sent-back']); // ticket 0714
+  }, 600_000);
+
+  it("agent, a parent and its Short reviewed in one loop: each review line gets its own output's outcome (ticket 0714)", async () => {
+    const s0 = staged({ release: false, shorts: 1 });
+    const s = { ...s0, a: { ...s0.a, review: { ...s0.a.review, draft: 'agent' as const } } };
+    writeFileSync(join(s.f.root, 'automation.json'), toJson({ review: { draft: 'agent', draftReviewRounds: 2 } }));
+    // the Short is a draft too: both outputs are reviewed by the agent
+    const shortReview = join(s.f.dir, 'shorts', 'one', 'video', REVIEW_DIR, 'review.json');
+    writeFileSync(shortReview, toJson({ ...readJson<object>(shortReview)!, status: 'draft' }));
+    const reviewed: string[] = [];
+    const r = await s.run(
+      {
+        exec: async (a, step, ctx) => {
+          if (/draft-review\.md/.test(step.text)) {
+            // the parent's draft is accepted, the Short's sent back
+            const build = /Build: (\S+)/.exec(step.text)![1];
+            const out = /^Write: (\S+)$/m.exec(step.text)![1];
+            const isShort = /\/shorts\//.test(out);
+            reviewed.push(isShort ? 'short:one' : 'youtube');
+            writeFileSync(
+              join(s.f.root, out),
+              JSON.stringify({
+                key: build,
+                verdict: isShort ? 'changes' : 'accept',
+                notes: isShort ? [{ n: 1, text: 'the short runs long', seconds: 2 }] : [],
+                reviewer: 'fake-opus',
+                date: '2026-11-02',
+              }),
+            );
+            return {
+              kind: 'prompt',
+              ok: true,
+              exit: 0,
+              ms: 1,
+              costUsd: 0.5,
+              sessionId: `rev-${build.slice(0, 4)}`,
+              error: null,
+              log: '',
+            };
+          }
+          const m = /^npm run video -- final (\S+) (\S+) --approved-by "([^"]+)"$/.exec(step.text);
+          if (m) {
+            afterFinal(s.f.dir, 'releasesha');
+            const bytes = Buffer.alloc(4096, 5);
+            writeFileSync(join(s.f.dir, 'video', REVIEW_DIR, 'fixture.mp4'), bytes);
+            const rp = join(s.f.dir, 'video', REVIEW_DIR, 'review.json');
+            writeFileSync(rp, toJson({ ...readJson<object>(rp)!, mp4Sha: sha(bytes) }));
+            const acc = runCli(
+              'publish',
+              ['accept-draft', m[1], m[2], '--by', m[3], '--build', s.mainSha, '--note', 'draft accepted by final'],
+              { cwd: s.f.root, env: s.env },
+            );
+            return {
+              kind: 'run',
+              ok: acc.status === 0,
+              exit: acc.status,
+              ms: 1,
+              costUsd: 0,
+              sessionId: null,
+              error: acc.status === 0 ? null : acc.stderr,
+              log: '',
+            };
+          }
+          return execStep(a, step, ctx);
+        },
+      },
+      s.a,
+    );
+    expect(r.outcome, r.halt?.why).toBeDefined();
+    expect(s.events('youtube').some((e) => e.type === 'approved' && /draft-review/.test(e.by))).toBe(true);
+    expect(s.events('short:one').some((e) => e.type === 'changes-requested')).toBe(true);
+    const lines = readJournal(runDir(s.f.topic, s.f.story, s.f.root)).filter((e) => /draft-review\.md/.test(e.step));
+    expect(reviewed).toEqual(['youtube', 'short:one']); // the order the agent saw them, one journal line each
+    expect(lines.map((e) => e.review?.outcome)).toEqual(['passed', 'sent-back']);
   }, 600_000);
 
   it("a person's change request on the review page is routed by the next run: sentence notes to a script writer after send-back, scene notes to the video fix; a second run does not repeat the pass (criterion 4)", async () => {

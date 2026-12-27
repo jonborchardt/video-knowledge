@@ -5,7 +5,7 @@
 // YOUTUBE_REFRESH_TOKEN or <root>/.youtube-token.json (written by `npm run publish -- auth`). A commission with its
 // own channel names its own client file as YOUTUBE_OAUTH_CREDENTIALS_PATH_<KEY> (register D18); the rest share the
 // default. Library layer.
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, extname, join, resolve } from 'node:path';
 import { ROOT, readJson } from '../../shared/io';
@@ -173,6 +173,7 @@ export function saveRefreshToken(store: string, refreshToken: string): void {
   mkdirSync(dirname(store), { recursive: true });
   const kept = readJson<Record<string, unknown>>(store) ?? {};
   writeFileSync(store, JSON.stringify({ ...kept, refresh_token: refreshToken }, null, 1) + '\n', { mode: 0o600 });
+  chmodSync(store, 0o600); // `mode` applies only on create; the client file usually exists already
 }
 
 /** The one-time desktop consent: a loopback server takes the code the browser brings back, the token file keeps the

@@ -8,6 +8,7 @@ import { ROOT, readJson, writeJsonAtomic } from '../../shared/io';
 import { loadProposals } from '../../modules/topic-discovery';
 import type { ModelUsage } from './agent';
 import type { Halt } from './journal';
+import type { ReviewRecord } from './review-outcome';
 import { AUTOMATION_DIR } from './runner';
 
 export const DISCOVERY_DIR = 'discovery';
@@ -25,6 +26,8 @@ export interface AgentRun {
   models?: ModelUsage[];
   turns?: number | null;
   ms?: number;
+  /** A proposal review's outcome, set once `topics -- batch` has run (ticket 0714). */
+  review?: ReviewRecord;
 }
 export interface InstitutionRun extends AgentRun {
   proposals: string[]; // the slugs the discovery agent wrote (new files)
