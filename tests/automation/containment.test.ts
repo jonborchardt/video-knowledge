@@ -141,14 +141,15 @@ describe('containment (criterion 14)', () => {
           CLOUDFLARE_API_TOKEN: 'c',
           GH_TOKEN: 'g',
           ACME_SIGNING_SECRET: 'a',
+          CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok',
         },
         argvOf: () => [process.execPath, [FAKE_STEP, '--dump-env', dump]],
       },
     );
     expect(c.ok).toBe(true);
     const env = JSON.parse(readFileSync(dump, 'utf8')) as Record<string, string>;
-    for (const k of ['YOUTUBE_OAUTH_CREDENTIALS_PATH', 'AZURE_SPEECH_KEY', 'MAIL_USER', 'X_A_API_KEY', ...UNKNOWN])
-      expect(k in env, k).toBe(false);
+    const denied = ['YOUTUBE_OAUTH_CREDENTIALS_PATH', 'AZURE_SPEECH_KEY', 'MAIL_USER', 'X_A_API_KEY', ...UNKNOWN];
+    for (const k of [...denied, 'CLAUDE_CODE_OAUTH_TOKEN']) expect(k in env, k).toBe(false);
     expect(env.VK_NO_DOTENV).toBe('1');
     r.git('clean', '-fdq', 'src');
   });
@@ -170,12 +171,14 @@ describe('containment (criterion 14)', () => {
         CLOUDFLARE_API_TOKEN: 'c',
         GH_TOKEN: 'g',
         ACME_SIGNING_SECRET: 'a',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok',
       },
       argvOf: () => [process.execPath, [FAKE_STEP]],
     });
     expect(o.error).toBeNull();
     const env = JSON.parse(readFileSync(dump, 'utf8')) as Record<string, string>;
     for (const k of ['MAIL_USER', ...UNKNOWN]) expect(k in env, k).toBe(false);
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok'); // the agent's one credential, unchanged
     expect(env.VK_AGENT).toBe('1');
   });
   it("(7) a graphics agent's own check verb writes render-check.json: kept, never reverted", async () => {

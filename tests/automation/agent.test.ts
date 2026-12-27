@@ -132,10 +132,11 @@ describe('agentEnv', () => {
     expect(env.VK_WRITABLE).toContain('script.json');
     expect(env.VK_SHELL).toBe('');
   });
-  it('is an allow-list: exactly the named variables and the five it sets, so an unknown secret is absent', () => {
+  it('is an allow-list: the named variables, the token and the five it sets, so an unknown secret is absent', () => {
     const env = agentEnv(
       {
         PATH: '/bin',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok',
         HOME: '/home/u',
         WATCHER_DIR: '../w',
         CLOUDFLARE_API_TOKEN: 'c',
@@ -149,9 +150,21 @@ describe('agentEnv', () => {
       grantFor('writer', subject),
     );
     expect(Object.keys(env).sort()).toEqual(
-      ['PATH', 'HOME', 'WATCHER_DIR', 'CI', 'VK_AGENT', 'VK_NO_DOTENV', 'VK_WRITABLE', 'VK_SHELL'].sort(),
+      [
+        'PATH',
+        'HOME',
+        'WATCHER_DIR',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'CI',
+        'VK_AGENT',
+        'VK_NO_DOTENV',
+        'VK_WRITABLE',
+        'VK_SHELL',
+      ].sort(),
     );
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok');
     for (const k of ['CLOUDFLARE_API_TOKEN', 'GH_TOKEN', 'ACME_SIGNING_SECRET']) expect(k in env).toBe(false);
+    expect('CLAUDE_CODE_OAUTH_TOKEN' in agentEnv({ PATH: '/bin' }, grantFor('writer', subject))).toBe(false);
   });
   it('a Windows-cased name passes under the casing it came with', () => {
     const env = agentEnv({ Path: 'C:\\bin', SystemRoot: 'C:\\Windows', gh_token: 'g' }, grantFor('writer', subject));
@@ -298,6 +311,12 @@ describe('runAgent (with the fake claude)', () => {
     expect(cut).toHaveLength(4000);
     expect(cut.startsWith('[redacted]b')).toBe(true);
     expect(cut).not.toMatch(/hunter|SECRET|value/);
+  });
+  it("the stderr tail redacts the agent's own token", async () => {
+    const token = 'sk-ant-oat01-fake-token-value';
+    const s = scenario('stderr-token', [{ match: 'write', actions: [], cost: 0, log: `login ${token} refused` }]);
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: s, CLAUDE_CODE_OAUTH_TOKEN: token };
+    expect((await runAgent(fake, req(), { env })).stderrTail).toBe('login [redacted] refused\n');
   });
   it('an action writes a file relative to cwd and a resume keeps the id', async () => {
     const s = scenario('write', [{ match: 'write', actions: [{ write: 'out.txt', text: 'hi' }], cost: 0.1 }]);
