@@ -1,6 +1,7 @@
 // One board step, executed: a `run` step is a module CLI as a timed child whose environment is an allow-list (the
 // base names in agent.ts plus its verb's secrets; spec §4.6, layer 3); a `prompt` step is a budgeted agent (agent.ts)
-// followed by the brief's validator, run by the runner, whose findings go back to the same session for a bounded number of rounds; a `do` step is a person's.
+// followed by the brief's validator, run by the runner, whose findings go back to the same session for a bounded
+// number of rounds; a `do` step is a person's.
 import { spawn as nodeSpawn } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -101,13 +102,8 @@ const FAMILY: Record<string, RegExp | undefined> = {
   mail: /^MAIL_/, // the mailbox, and nothing else secret
 };
 
-/** The environment a child CLI gets: the names in ENV_BASE (agent.ts) plus one secret family by verb (`publish` →
- *  YouTube and the approval secret, `social` → X; no video verb: `final` narrates through a worker that loads .env
- *  itself), and nothing else. So an unknown variable, the agent markers (VK_AGENT, VK_WRITABLE, VK_SHELL) and the
- *  runner's own runtime (NODE_OPTIONS, TSX_*: a child is `npm run <verb>` with its own tsx, and a tsconfig path
- *  relative to the repo broke a child spawned in a temp cwd) never reach it. Every verb is told not to load .env
- *  itself (VK_NO_DOTENV), so a child holds exactly what the runner handed it and a process that loads agent code
- *  holds no secret. */
+/** The environment a child CLI gets: the names in ENV_BASE (agent.ts) plus its verb's FAMILY, and nothing else (no
+ *  video family: `final` narrates through a worker that loads .env itself); VK_NO_DOTENV keeps it to exactly that. */
 export function envFor(cli: string, args: string[], env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out = baseEnv(env, FAMILY[cli]);
   out.VK_NO_DOTENV = '1'; // the child never reloads .env: it holds exactly the keys above, handed by the runner

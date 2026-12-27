@@ -1,6 +1,6 @@
 // An agent without a session: `claude -p` in print mode under the role's permission rules (roles.ts), an allow-listed
-// environment (ENV_BASE: named variables and nothing else), a dollar budget and a wall-clock timeout. The runner never believes the agent's text: the board and
-// the validators decide what happened. Spec §4.3 and §4.6.
+// environment (ENV_BASE: named variables and nothing else), a dollar budget and a wall-clock timeout. The runner
+// never believes the agent's text: the board and the validators decide what happened. Spec §4.3 and §4.6.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import type { AgentRole, Automation } from '../../shared/automation';
 import { killTree } from './proc';
