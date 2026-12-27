@@ -2,6 +2,9 @@
 // environment, a dollar budget and a wall-clock timeout. The runner never believes the agent's text: the board and
 // the validators decide what happened. Spec §4.3 and §4.6.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { AgentRole, Automation } from '../../shared/automation';
 import { redact } from '../../shared/redact';
 import { killTree } from './proc';
@@ -190,17 +193,38 @@ export function parseResult(stdout: string): PrintResult | null {
   }
 }
 
+/** The sign-in token from the user settings' `env` block (`<home>/.claude/settings.json`), the one key the runner reads
+ *  there itself: the child runs with `--setting-sources project` and never reads that file. Anything wrong is no token. */
+function settingsToken(home: string): string | undefined {
+  try {
+    const t = (
+      JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')) as { env?: Record<string, unknown> }
+    )?.env?.CLAUDE_CODE_OAUTH_TOKEN;
+    return typeof t === 'string' && t ? t : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Runs one agent. Its sign-in is `CLAUDE_CODE_OAUTH_TOKEN` from the parent environment (`.env` included), else from
+ *  the user settings' `env` block, else whatever login `claude` has stored; the token is redacted from the stderr tail. */
 export async function runAgent(
   a: Automation,
   r: AgentRequest,
-  deps: { env?: NodeJS.ProcessEnv; spawn?: typeof nodeSpawn; onSpawn?: (pid: number) => void } = {},
+  deps: { env?: NodeJS.ProcessEnv; spawn?: typeof nodeSpawn; onSpawn?: (pid: number) => void; home?: string } = {},
 ): Promise<AgentResult> {
   const g = grantFor(r.role, r.subject);
   const [cmd, ...pre] = a.agents.command.split(' ').filter(Boolean);
   const spawn = deps.spawn ?? nodeSpawn;
   const t0 = Date.now();
   const parentEnv = deps.env ?? process.env;
-  const secrets = Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) ? [v] : []));
+  const childEnv = agentEnv(parentEnv, g);
+  const token = parentEnv.CLAUDE_CODE_OAUTH_TOKEN || settingsToken(deps.home ?? homedir());
+  if (token) childEnv.CLAUDE_CODE_OAUTH_TOKEN = token;
+  const secrets = [
+    ...Object.entries(parentEnv).flatMap(([k, v]) => (REDACTED_KEY.test(k) ? [v] : [])),
+    ...(token ? [token] : []),
+  ];
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -208,7 +232,7 @@ export async function runAgent(
     let settled = false;
     const child: ChildProcess = spawn(cmd, [...pre, ...agentArgs(a, r, g)], {
       cwd: r.cwd,
-      env: agentEnv(parentEnv, g),
+      env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       detached: process.platform !== 'win32',

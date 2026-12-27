@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -261,5 +261,47 @@ describe('runAgent (with the fake claude)', () => {
     const r = await runAgent(fake, req({ resume: 'fake-keep' }), { env: { ...process.env, FAKE_CLAUDE_SCENARIO: s } });
     expect(readFileSync(join(tmp, 'out.txt'), 'utf8')).toBe('hi');
     expect(r.sessionId).toBe('fake-keep');
+  });
+});
+
+describe('runAgent sign-in token (ticket 0729: --setting-sources project skips the user settings)', () => {
+  const homeWith = (name: string, settings?: string) => {
+    const home = join(tmp, `home-${name}`);
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    if (settings !== undefined) writeFileSync(join(home, '.claude', 'settings.json'), settings);
+    return home;
+  };
+  const parent = (s: string, over: NodeJS.ProcessEnv = {}) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, FAKE_CLAUDE_SCENARIO: s, ...over };
+    if (!('CLAUDE_CODE_OAUTH_TOKEN' in over)) delete env.CLAUDE_CODE_OAUTH_TOKEN; // the test machine may export it
+    return env;
+  };
+  const dumped = async (name: string, home: string, over: NodeJS.ProcessEnv = {}) => {
+    const dump = join(tmp, `env-${name}.json`);
+    const s = scenario(`token-${name}`, [{ match: 'write', actions: [], cost: 0, dumpEnv: dump }]);
+    const r = await runAgent(fake, req(), { env: parent(s, over), home });
+    expect(r.ok).toBe(true);
+    return JSON.parse(readFileSync(dump, 'utf8')) as Record<string, string>;
+  };
+  const settings = JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'settings-token-0729' } });
+
+  it('a token only in the user settings reaches the child', async () => {
+    const env = await dumped('settings', homeWith('settings', settings));
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('settings-token-0729');
+  });
+  it('the parent environment wins over the user settings', async () => {
+    const env = await dumped('parent', homeWith('parent', settings), { CLAUDE_CODE_OAUTH_TOKEN: 'parent-token-0729' });
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('parent-token-0729');
+  });
+  it('no settings file, or a malformed one, is no token and never an error', async () => {
+    expect((await dumped('none', homeWith('none'))).CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect((await dumped('bad', homeWith('bad', '{not json'))).CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    const nonString = homeWith('num', JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 42 } }));
+    expect((await dumped('num', nonString)).CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+  it('the user-settings token is redacted from the stderr tail', async () => {
+    const s = scenario('token-stderr', [{ match: 'write', actions: [], cost: 0, log: 'auth settings-token-0729 bad' }]);
+    const r = await runAgent(fake, req(), { env: parent(s), home: homeWith('stderr', settings) });
+    expect(r.stderrTail).toBe('auth [redacted] bad\n');
   });
 });
