@@ -69,9 +69,8 @@ describe('loadCredentials per commission', () => {
     const store = join(root, 'spending.json');
     writeFileSync(store, client('spending'));
     chmodSync(store, 0o644);
-    vi.mocked(chmodSync).mockClear();
     saveRefreshToken(store, 'tok');
-    expect(chmodSync).toHaveBeenCalledWith(store, 0o600);
+    expect(chmodSync).toHaveBeenLastCalledWith(store, 0o600);
     if (process.platform !== 'win32') expect(statSync(store).mode & 0o777).toBe(0o600);
   });
 });
