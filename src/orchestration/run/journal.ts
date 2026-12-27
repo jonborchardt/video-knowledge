@@ -65,12 +65,15 @@ export interface JournalEntry {
   apiMs?: number;
   rounds?: number;
   overCap?: boolean;
-  /** Why the step's last agent attempt failed, when the classifier (agent-cause.ts) names a cause. */
+  /** Why the step's last agent attempt failed, when the classifier (agent-cause.ts) names a cause; on a halt line,
+   *  the waiting cause the halt waits on. */
   cause?: AgentCause;
   /** A review step's outcome (review-outcome.ts), added to its line once the next answer shows it (ticket 0714). */
   review?: ReviewRecord;
   /** A `ticket` line's orch ticket id: the one filed, or the open one that kept the key from filing again. */
   ticket?: string;
+  /** On a halt line: the halt's `notBefore` (a usage limit's reset), when it has one. */
+  notBefore?: string;
 }
 
 /** Appends one line and returns its 1-based line number (the key of the step's attempt records). */
@@ -218,6 +221,45 @@ export interface Halt {
   /** The halt resumes by backoff without a person (a transient the release loop met: YouTube processing, a retryable
    *  API failure); never emailed, counted by `resumesSince` like a timeout. */
   retryable?: boolean;
+  /** A waiting halt's earliest resume (ISO): a usage limit's reset plus a minute. `dueResumes` leaves the halt alone
+   *  until then and its resumes do not count toward the backoff. */
+  notBefore?: string;
+  /** The machine's condition the halt waits on (a usage limit, a rate limit, an unreachable API), as classified. */
+  cause?: AgentCause;
+}
+
+/** The waiting fields a loop's halt helper passes through to `Halt`. */
+export type HaltExtra = Pick<Halt, 'retryable' | 'notBefore' | 'cause'>;
+/** The fields of `x` that are set, ready to spread into a `Halt`. */
+export const haltFields = (x: HaltExtra): HaltExtra => ({
+  ...(x.retryable && { retryable: true }),
+  ...(x.notBefore && { notBefore: x.notBefore }),
+  ...(x.cause && { cause: x.cause }),
+});
+
+/** The causes a run waits out rather than counts as a failed attempt (the machine's condition, not the story's),
+ *  each with the words its halt says. */
+const WAITING_WORDS = {
+  'usage-limit': 'the usage limit is reached',
+  'rate-limit': 'the API rate limit was hit',
+  'api-unreachable': 'the API could not be reached',
+};
+export const isWaiting = (c: AgentCause | null | undefined): c is AgentCause =>
+  !!c && Object.hasOwn(WAITING_WORDS, c.cause);
+/** A minute past a usage limit's reset: the resume never races the reset. */
+const RESET_MARGIN_MS = 60_000;
+/** The retryable halt's `why` and its `extra` (retryable, the cause, `notBefore`) for a waiting cause met at `at`
+ *  (epoch ms) by `step`: a usage limit whose reset is read and after `at` sets `notBefore`; anything else resumes by
+ *  the backoff array. */
+export function waitingHalt(c: AgentCause, at: number, stepText: string): { why: string; extra: HaltExtra } {
+  const step = stepText.split('\n')[0].slice(0, 120);
+  const reset = c.cause === 'usage-limit' && c.resetsAtIso ? Date.parse(c.resetsAtIso) : NaN;
+  const notBefore = reset > at ? new Date(reset + RESET_MARGIN_MS).toISOString() : undefined;
+  const printed = c.cause === 'usage-limit' && c.resetsAt ? ` (resets ${c.resetsAt})` : '';
+  return {
+    why: `${WAITING_WORDS[c.cause as keyof typeof WAITING_WORDS]}${printed} at ${step}; the run resumes ${notBefore ? `after ${notBefore}` : 'by backoff'}`,
+    extra: { retryable: true, cause: c, ...(notBefore && { notBefore }) },
+  };
 }
 
 export function writeHalt(dir: string, h: Halt): void {

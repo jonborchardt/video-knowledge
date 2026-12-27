@@ -57,6 +57,8 @@ export interface LiveHalt {
   retries: number;
   nextRetryAt: string | null;
   at: string;
+  /** The machine's condition a retryable halt waits on (`usage-limit`, `rate-limit`, `api-unreachable`), if any. */
+  cause?: string;
 }
 export interface LiveRow {
   key: string;
@@ -266,6 +268,7 @@ export function liveView(root = ROOT, deps: LiveDeps = {}): LiveView {
             retries: resumesSince(dir, halt),
             nextRetryAt: nextRetry(a, dir, halt),
             at: halt.at,
+            ...(halt.cause && { cause: halt.cause.cause }),
           }
         : null;
     const staleHeartbeat = live && now() - Date.parse(lock!.heartbeatAt) >= a.runs.lockStaleMinutes * 60_000;
