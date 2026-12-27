@@ -193,19 +193,14 @@ export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): D
         );
         continue;
       }
-      if (h.notBefore) {
-        // a usage limit's reset: not before it, and its resumes spend no backoff
-        if (!topicRun && now() >= Date.parse(h.notBefore))
-          due.push({ topic: r.topic, storyId: r.storyId, why: 'backoff', at });
+      // a usage limit's reset (its resumes spend no backoff), else the configured backoff; null once retries are spent
+      const retryAt = nextRetry(a, r.dir, h);
+      if (retryAt === null) {
+        const n = a.runs.retryBackoffMinutes.length;
+        spent(`${n} retries did not clear: ${h.why}`, `${h.unblock.text} (after reading the step log)`);
         continue;
       }
-      const attempt = resumesSince(r.dir, h);
-      const backoff = a.runs.retryBackoffMinutes;
-      if (attempt >= backoff.length) {
-        spent(`${backoff.length} retries did not clear: ${h.why}`, `${h.unblock.text} (after reading the step log)`);
-        continue;
-      }
-      if (!topicRun && now() - Date.parse(h.at) >= backoff[attempt] * 60_000)
+      if (!topicRun && now() >= Date.parse(retryAt))
         due.push({ topic: r.topic, storyId: r.storyId, why: 'backoff', at });
       continue;
     }
