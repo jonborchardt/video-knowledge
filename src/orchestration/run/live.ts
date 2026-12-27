@@ -14,22 +14,14 @@ import { currentBuild, loadLedger, openOutput, openRequest } from '../../modules
 import { loadProposals } from '../../modules/topic-discovery';
 import { columnOf, shortColumnOf, stoppedOf, topicBoard } from '../production';
 import { discoveryDir, discoveryHalts, discoveryRecords } from './discovery-state';
-import {
-  type AttemptRecord,
-  type Halt,
-  type JournalEntry,
-  RUN_DIR,
-  readAttempts,
-  readHalt,
-  readJournal,
-} from './journal';
+import { type AttemptRecord, type JournalEntry, RUN_DIR, readAttempts, readHalt, readJournal } from './journal';
 import { launches } from './launch';
 import { readLock } from './lock';
 import { openCorQuestions } from '../../modules/mail';
 import { readOutbox } from './notify';
 import { alive as pidAlive } from './proc';
 import { type ReadinessRow, readinessView } from './readiness';
-import { resumesSince, retryable } from './resume';
+import { nextRetry, resumesSince, retryable } from './resume';
 import { readSchedule } from './schedule';
 import { runFolders } from './status';
 import { roleOf } from './steps';
@@ -298,7 +290,14 @@ export function liveView(root = ROOT, deps: LiveDeps = {}): LiveView {
     });
     if (live)
       running.push({ key, kind, topic: f.topic, storyId: f.storyId, step, since: lock!.startedAt, pid: lock!.pid });
-    if (!live && halt && !retryable(halt) && now() - Date.parse(halt.at) >= a.runs.stuckAfterMinutes * 60_000)
+    // an agent-blocked halt is the machine-wide block's (the preflight reports it once), never a story stuck on its own
+    if (
+      !live &&
+      halt &&
+      halt.kind !== 'agent-blocked' &&
+      !retryable(halt) &&
+      now() - Date.parse(halt.at) >= a.runs.stuckAfterMinutes * 60_000
+    )
       stuck.push({ key, since: halt.at, why: `${halt.kind}: ${halt.why}` });
     for (const e of journal) activity.push(journalActivity(e, f.topic, isTopicRun ? null : f.storyId));
   }
@@ -640,13 +639,4 @@ function journalActivity(e: JournalEntry, topic: string, storyId: string | null)
     ? ` (${e.costUsd.toFixed(2)} USD${e.models?.length ? `, ${e.models.map((m) => m.model).join('+')}` : ''})`
     : '';
   return { at: e.at, actor, topic, storyId, what: `${e.kind}: ${e.step}${e.error ? `: ${e.error}` : ''}${cost}` };
-}
-
-/** The next automatic retry of a retryable halt by the configured backoff, or null (a person's halt). */
-function nextRetry(a: Automation, dir: string, h: Halt): string | null {
-  if (!retryable(h)) return null;
-  const attempt = resumesSince(dir, h);
-  const backoff = a.runs.retryBackoffMinutes;
-  if (attempt >= backoff.length) return null;
-  return new Date(Date.parse(h.at) + backoff[attempt] * 60_000).toISOString();
 }

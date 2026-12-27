@@ -6,15 +6,16 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commissionOf, isFixtureTopic } from '../../config/site';
-import type { Automation } from '../../shared/automation';
+import { type Automation, DEFAULTS } from '../../shared/automation';
 import type { Mailer } from './mailer';
 import { ROOT, scriptDir, topicsDir } from '../../shared/io';
 import { loadDecisions, topicBoard } from '../production';
-import { RUN_DIR } from './journal';
+import { RUN_DIR, readHalt } from './journal';
+import { standingBlock } from './agent-block';
 import { readLock } from './lock';
 import { alive } from './proc';
 import { releasePending } from './release';
-import { publishedAt } from './resume';
+import { nextRetry, publishedAt } from './resume';
 import { statusOf } from './status';
 import { pickJob } from './pick';
 import { type RunResult, runStory, runValidate } from './runner';
@@ -81,6 +82,8 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
   // launches first (spec §4.4): a live, verified release group whose site update is pending
   for (const job of (deps.launches ?? (() => launchJobs(a, root)))())
     if (!skip.some((s) => sameJob(s, job))) return job;
+  // a lapsed login or a far-off limit (agent-block.ts): every other job runs an agent, so none starts
+  if (standingBlock(root, (deps.now ?? Date.now)())) return null;
   const due: DueResume[] = readSchedule(root).due ?? [];
   if (storyRoom)
     for (const d of due) {
@@ -108,7 +111,7 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
     (r) => r.state === 'running' && r.storyId === 'research',
   ).length;
   if (a.enabled.research && topicRuns < a.runs.maxConcurrentTopicRuns)
-    for (const job of (deps.topics ?? (() => topicJobs(root, deps.alive ?? alive)))())
+    for (const job of (deps.topics ?? (() => topicJobs(root, deps.alive ?? alive, a, (deps.now ?? Date.now)())))())
       if (!skip.some((s) => sameJob(s, job))) return job;
   // scans (phase 6): the public topic whose scan is oldest and due, one at a time, never while its topic runs
   if (topicRuns < a.runs.maxConcurrentTopicRuns)
@@ -146,13 +149,24 @@ export function releaseJobs(a: Automation, root = ROOT, isAlive: (pid: number) =
 }
 
 /** Every approved proposal that is not researched yet (no ready story), never a fixture topic's, with no live run
- *  and no halt in its topic run folder. */
-export function topicJobs(root = ROOT, isAlive: (pid: number) => boolean = alive): Job[] {
+ *  and no halt in its topic run folder but an `agent-blocked` one (`nextJob`, the one caller, has checked the block no
+ *  longer stands) or a retryable one whose backoff has passed with retries left (`nextRetry`): the topic is offered
+ *  again, never as a story resume (`dueResumes` skips the `research` row). */
+export function topicJobs(
+  root = ROOT,
+  isAlive: (pid: number) => boolean = alive,
+  a: Automation = DEFAULTS,
+  now = Date.now(),
+): Job[] {
   const out: Job[] = [];
   for (const { proposal } of loadProposals(root)) {
     if (proposal.status !== 'approved' || isFixtureTopic(proposal.slug) || researched(proposal.slug, root)) continue;
     const dir = topicRunFolder(proposal.slug, root);
-    if (existsSync(join(dir, 'halt.json'))) continue;
+    if (existsSync(join(dir, 'halt.json'))) {
+      const halt = readHalt(dir);
+      const retryAt = halt && nextRetry(a, dir, halt);
+      if (halt?.kind !== 'agent-blocked' && !(retryAt && Date.parse(retryAt) <= now)) continue;
+    }
     const lock = readLock(dir);
     if (lock && isAlive(lock.pid)) continue;
     out.push({ kind: 'topic', topic: proposal.slug, why: `research: the approved proposal ${proposal.slug}` });

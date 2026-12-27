@@ -636,6 +636,9 @@ async function shortsPass(topic: string, storyId: string, c: ReleaseContext): Pr
   // what is still halted after the pass: a Short this pass produced cleared its own halt
   const halted = r.halted.length ? r.halted : shortsOwed(topic, storyId, c.root).halted;
   if (halted.length) {
+    // the machine-wide block is the parent's too: it resumes with the block's lifting, never by a person's hand
+    const blocked = halted.find((x) => x.halt.kind === 'agent-blocked');
+    if (blocked) return c.halt('agent-blocked', blocked.halt.why, blocked.halt.unblock);
     const h = halted[0];
     const retryable = ['timeout', 'lock-stale'].includes(h.halt.kind);
     return c.halt(

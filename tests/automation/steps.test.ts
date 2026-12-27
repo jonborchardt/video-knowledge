@@ -341,6 +341,19 @@ describe('execStep: prompt with the validator loop', () => {
     expect(outcomeFields(out).cause).toEqual({ cause: 'signed-out' });
     expect([out.ok, out.error, out.exit, out.rounds]).toEqual([false, 'error_during_execution', 1, 1]);
   });
+  it('the line a cause was read from rides on the outcome, redacted and one line, and never into the journal fields', async () => {
+    const sc = join(tmp, 's-line.json');
+    const key = 'sk-ant-a-test-key-value';
+    writeFileSync(
+      sc,
+      JSON.stringify([{ match: '.', actions: [], cost: 0, error: true, result: `starting\nInvalid API key ${key}` }]),
+    );
+    const env = { ...process.env, FAKE_CLAUDE_SCENARIO: sc, ANTHROPIC_API_KEY: key };
+    const o = await execStep(fake, prompt, ctx({ argvOf: fakeStep(), env }));
+    expect(o.cause).toEqual({ cause: 'signed-out' });
+    expect(o.causeLine).toBe('Invalid API key [redacted]');
+    expect(outcomeFields(o)).not.toHaveProperty('causeLine');
+  });
   it('an ordinary failure and a success carry no cause field, whatever stderr or the reply says', async () => {
     const run = join(tmp, 'run-nocause');
     const sc = join(tmp, 's-nocause.json');
