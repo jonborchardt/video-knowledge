@@ -1,13 +1,15 @@
 // The project PreToolUse hook: inert without VK_AGENT; inside an agent it denies an Edit outside VK_WRITABLE and a
-// Bash command that is not exactly one allowed verb (the second, runner-controlled check inside the agent process).
+// Bash command that is not exactly one allowed verb (the second, runner-controlled check inside the agent process);
+// input it cannot read is denied, never let through.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const HOOK = join(process.cwd(), '.claude', 'hooks', 'agent-guard.mjs');
+// A string is passed as raw stdin; anything else is sent as JSON.
 const run = (input: unknown, env: Record<string, string> = {}) => {
   const r = spawnSync(process.execPath, [HOOK], {
-    input: JSON.stringify(input),
+    input: typeof input === 'string' ? input : JSON.stringify(input),
     encoding: 'utf8',
     env: { PATH: process.env.PATH, ...env },
     cwd: process.cwd(),
@@ -55,5 +57,32 @@ describe('agent-guard hook', () => {
     const none = run(bash('npm run video -- frames t s'), { ...agentEnv, VK_SHELL: '' });
     expect(none.decision).toBe('deny');
     expect(none.reason).toMatch(/no shell/);
+  });
+  it('denies input it cannot read, naming the hook', () => {
+    for (const bad of [
+      'not json',
+      '',
+      'null',
+      '[]',
+      '42',
+      '"Edit"',
+      '{"tool_input":{"file_path":"x"}}',
+      '{"tool_name":""}',
+    ]) {
+      const r = run(bad, agentEnv);
+      expect(r.code, bad).toBe(0);
+      expect(r.decision, bad).toBe('deny');
+      expect(r.reason, bad).toMatch(/agent-guard/);
+    }
+  });
+  it('stays inert on unreadable input without VK_AGENT', () => {
+    const r = run('not json');
+    expect(r.code).toBe(0);
+    expect(r.decision).toBeNull();
+  });
+  it('leaves a readable call for a tool with no rule to the permission rules', () => {
+    const r = run({ tool_name: 'Read', tool_input: { file_path: 'package.json' }, cwd: process.cwd() }, agentEnv);
+    expect(r.code).toBe(0);
+    expect(r.decision).toBeNull();
   });
 });
