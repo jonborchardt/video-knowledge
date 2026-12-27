@@ -32,8 +32,8 @@ export const ownStartMs = (): number => Date.now() - process.uptime() * 1000;
 
 /** How far the OS start time may sit before the recorded one (`ps` reports whole seconds) and after it (a loaded
  *  machine delays the record). The rule is orch's `classifyStart`. */
-export const START_SLACK_BEFORE_MS = 10_000;
-export const START_SLACK_AFTER_MS = 60_000;
+const START_SLACK_BEFORE_MS = 10_000;
+const START_SLACK_AFTER_MS = 60_000;
 /** The Windows query takes about 1.5 s idle and tens of seconds on a loaded machine. */
 const START_LOOKUP_TIMEOUT_MS = 60_000;
 
