@@ -30,7 +30,7 @@ interface Filing {
 interface RecordFile {
   filings: Filing[];
 }
-export interface RecurringOptions {
+interface RecurringOptions {
   root: string;
   /** The halted run's folder (its `steps/<n>.log`). */
   dir: string;
@@ -74,14 +74,7 @@ export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): 
     const tmp = mkdtempSync(join(tmpdir(), 'vk-ticket-'));
     try {
       const body = join(tmp, 'body.md');
-      writeFileSync(
-        body,
-        bodyOf(
-          h,
-          [...runs].map(([runId, r]) => ({ runId, ...r })),
-          o,
-        ),
-      );
+      writeFileSync(body, bodyOf(h, runs, o));
       const added = orch(['ticket', 'add', key, '--type', 'bug', '--area', 'other', '--body-file', body, '--json'], o);
       if (!added.ok) return void journalTicket({ error: added.error });
       const ticket = idOf(added.out);
@@ -103,7 +96,7 @@ export function fileRecurringHalt(a: Automation, h: Halt, o: RecurringOptions): 
   }
 }
 
-function bodyOf(h: Halt, runs: { runId: string; topic: string; storyId: string; at: string }[], o: RecurringOptions) {
+function bodyOf(h: Halt, runs: Map<string, { topic: string; storyId: string; at: string }>, o: RecurringOptions) {
   const secrets = secretValuesOf(o.env ?? process.env);
   const steps = join(o.dir, 'steps');
   const newest = existsSync(steps)
@@ -121,12 +114,12 @@ function bodyOf(h: Halt, runs: { runId: string; topic: string; storyId: string; 
   const text = [
     '## What',
     '',
-    `The runner halted \`${h.kind}\` at \`${h.stage}\` (cause: ${haltCause(h.kind)}) in ${runs.length} runs in the last 7 days; filed once by \`src/orchestration/run/recurring-halt.ts\`.`,
+    `The runner halted \`${h.kind}\` at \`${h.stage}\` (cause: ${haltCause(h.kind)}) in ${runs.size} runs in the last 7 days; filed once by \`src/orchestration/run/recurring-halt.ts\`.`,
     '',
     `Why (the latest): ${h.why}`,
     '',
     'Runs:',
-    ...runs.map((r) => `- ${r.topic} / ${r.storyId}, ${r.runId}, ${r.at}`),
+    ...[...runs].map(([runId, r]) => `- ${r.topic} / ${r.storyId}, ${runId}, ${r.at}`),
     '',
     `Unblock: ${h.unblock.text}`,
     '',

@@ -271,7 +271,7 @@ function idFromDir(dir: string, slug: string, topic: string, root: string): stri
   return stories?.stories?.find((s) => storySlug(s.id) === slug)?.id ?? slug;
 }
 
-export interface JournaledHalt {
+interface JournaledHalt {
   topic: string;
   storyId: string;
   /** The halt's first journal line. */
