@@ -300,8 +300,8 @@ export function reviewRollup(root = ROOT, all = attempts(root)): ReviewRow[] {
     for (const m of as.flatMap((a) => a.models)) cost.set(m.model, (cost.get(m.model) ?? 0) + m.costUsd);
     const model = [...cost].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 'unknown';
     const k = `${brief}|${model}`;
-    const r = (rows.get(k) ??
-      rows.set(k, { brief, model, reviews: 0, recorded: 0, sentBack: 0, notRecorded: 0, sameModel: 0 }).get(k))!;
+    let r = rows.get(k);
+    if (!r) rows.set(k, (r = { brief, model, reviews: 0, recorded: 0, sentBack: 0, notRecorded: 0, sameModel: 0 }));
     r.reviews++;
     if (review?.outcome === 'passed' || review?.outcome === 'sent-back') r.recorded++;
     else r.notRecorded++;
