@@ -21,6 +21,8 @@ beforeAll(() => {
 afterAll(() => r.cleanup());
 const FAKE_CLAUDE = join(ROOT, 'tests', 'automation', 'fake-claude.mjs');
 const FAKE_STEP = join(ROOT, 'tests', 'automation', 'fake-step.mjs');
+/** Secret-looking names no list in the code knows: absent from every agent and child because nothing names them. */
+const UNKNOWN = ['CLOUDFLARE_API_TOKEN', 'GH_TOKEN', 'ACME_SIGNING_SECRET'];
 const a = loadAutomation(join(ROOT, 'no-such-root')); // the defaults: every flag off
 const fake = { ...a, agents: { ...a.agents, command: `node ${FAKE_CLAUDE}` } };
 const prompt = {
@@ -136,16 +138,48 @@ describe('containment (criterion 14)', () => {
           AZURE_SPEECH_KEY: 'k',
           MAIL_USER: 'm',
           X_A_API_KEY: 'x',
+          CLOUDFLARE_API_TOKEN: 'c',
+          GH_TOKEN: 'g',
+          ACME_SIGNING_SECRET: 'a',
+          CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok',
         },
         argvOf: () => [process.execPath, [FAKE_STEP, '--dump-env', dump]],
       },
     );
     expect(c.ok).toBe(true);
     const env = JSON.parse(readFileSync(dump, 'utf8')) as Record<string, string>;
-    for (const k of ['YOUTUBE_OAUTH_CREDENTIALS_PATH', 'AZURE_SPEECH_KEY', 'MAIL_USER', 'X_A_API_KEY'])
-      expect(env[k]).toBeUndefined();
+    const denied = ['YOUTUBE_OAUTH_CREDENTIALS_PATH', 'AZURE_SPEECH_KEY', 'MAIL_USER', 'X_A_API_KEY', ...UNKNOWN];
+    for (const k of [...denied, 'CLAUDE_CODE_OAUTH_TOKEN']) expect(k in env, k).toBe(false);
     expect(env.VK_NO_DOTENV).toBe('1');
     r.git('clean', '-fdq', 'src');
+  });
+  it('(6b) an agent process holds no variable the allow-list does not name (a new secret is absent by default)', async () => {
+    const scenario = join(r.root, 'c6b.json');
+    const dump = join(r.root, r.story, 'run', 'agent-env.json'); // gitignored: never a change the guard sees
+    writeFileSync(scenario, JSON.stringify([{ match: '.', dumpEnv: dump, cost: 0.1 }]));
+    const o = await execStep(fake, prompt, {
+      topic: r.topic,
+      storyId: r.storyId,
+      root: r.root,
+      approver: 'x',
+      role: 'writer',
+      logPath: logIn('c6b'),
+      env: {
+        ...process.env,
+        FAKE_CLAUDE_SCENARIO: scenario,
+        MAIL_USER: 'm',
+        CLOUDFLARE_API_TOKEN: 'c',
+        GH_TOKEN: 'g',
+        ACME_SIGNING_SECRET: 'a',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok',
+      },
+      argvOf: () => [process.execPath, [FAKE_STEP]],
+    });
+    expect(o.error).toBeNull();
+    const env = JSON.parse(readFileSync(dump, 'utf8')) as Record<string, string>;
+    for (const k of ['MAIL_USER', ...UNKNOWN]) expect(k in env, k).toBe(false);
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-tok'); // the agent's one credential, unchanged
+    expect(env.VK_AGENT).toBe('1');
   });
   it("(7) a graphics agent's own check verb writes render-check.json: kept, never reverted", async () => {
     const { o, reverted } = await agentWrites(

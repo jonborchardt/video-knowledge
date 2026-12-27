@@ -1,6 +1,7 @@
-// One board step, executed: a `run` step is a module CLI as a timed child with only its verb's secrets (spec §4.6,
-// layer 3); a `prompt` step is a budgeted agent (agent.ts) followed by the brief's validator, run by the runner,
-// whose findings go back to the same session for a bounded number of rounds; a `do` step is a person's.
+// One board step, executed: a `run` step is a module CLI as a timed child whose environment is an allow-list (the
+// base names in agent.ts plus its verb's secrets; spec §4.6, layer 3); a `prompt` step is a budgeted agent (agent.ts)
+// followed by the brief's validator, run by the runner, whose findings go back to the same session for a bounded
+// number of rounds; a `do` step is a person's.
 import { spawn as nodeSpawn } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,7 @@ import { cliArgv } from '../../shared/cli';
 import { redact } from '../../shared/redact';
 import type { Step } from '../production';
 import { agentCauseLine, type AgentCause } from './agent-cause';
-import { type AgentResult, type ModelUsage, runAgent, UNATTENDED } from './agent';
+import { type AgentResult, type ModelUsage, baseEnv, REDACTED_KEY, runAgent, UNATTENDED } from './agent';
 import { type AttemptRecord, writeAttempt } from './journal';
 import { killTree } from './proc';
 import type { Subject } from './roles';
@@ -101,9 +102,8 @@ export function timeoutFor(a: Automation, cli: string, args: string[]): number {
   return (t[args[0]] ?? t[cli] ?? t.default ?? 30) * 60_000;
 }
 
-const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
 const secretValues = (env: NodeJS.ProcessEnv): string[] =>
-  Object.entries(env).flatMap(([k, v]) => (SECRET_KEY.test(k) && v ? [v] : []));
+  Object.entries(env).flatMap(([k, v]) => (REDACTED_KEY.test(k) && v ? [v] : []));
 const FAMILY: Record<string, RegExp | undefined> = {
   publish: /^(YOUTUBE_|APPROVAL_)/,
   social: /^X_/,
@@ -112,19 +112,10 @@ const FAMILY: Record<string, RegExp | undefined> = {
   mail: /^MAIL_/, // the mailbox, and nothing else secret
 };
 
-/** The environment a child CLI gets: every secret family removed, then one family back by verb (`publish` →
- *  YouTube and the approval secret, `social` → X; no video verb: `final` narrates through a worker); every verb is told not to load .env itself (VK_NO_DOTENV), so a
- *  child holds exactly the keys the runner handed it and a process that loads agent code holds none. */
+/** The environment a child CLI gets: the names in ENV_BASE (agent.ts) plus its verb's FAMILY, and nothing else (no
+ *  video family: `final` narrates through a worker that loads .env itself); VK_NO_DOTENV keeps it to exactly that. */
 export function envFor(cli: string, args: string[], env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const keep = FAMILY[cli]; // the Azure key never: `video final` narrates through a worker that loads .env itself
-  const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(env)) {
-    if (k === 'VK_AGENT' || k === 'VK_WRITABLE' || k === 'VK_SHELL') continue;
-    // the runner's own runtime (tsx's tsconfig path, node options) is not the child's: a child is `npm run <verb>`
-    // with its own tsx, and a test it spawns in a temp cwd broke on a tsconfig path relative to the repo
-    if (k === 'NODE_OPTIONS' || k.startsWith('TSX_')) continue;
-    if (!SECRET_KEY.test(k) || keep?.test(k)) out[k] = v;
-  }
+  const out = baseEnv(env, FAMILY[cli]);
   out.VK_NO_DOTENV = '1'; // the child never reloads .env: it holds exactly the keys above, handed by the runner
   return out;
 }
