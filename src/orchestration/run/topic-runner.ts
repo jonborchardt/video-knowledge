@@ -33,6 +33,7 @@ import {
   appendJournal,
   nextLine,
   clearHalt,
+  haltFields,
   isWaiting,
   readJournal,
   topicRunDir,
@@ -251,9 +252,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
       at: stamp(),
       runId,
       board: { stage: n.stage, next: n.next },
-      ...(extra.retryable && { retryable: true }),
-      ...(extra.notBefore && { notBefore: extra.notBefore }),
-      ...(extra.cause && { cause: extra.cause }),
+      ...haltFields(extra),
     };
     writeHalt(dir, h);
     journal({
@@ -605,13 +604,8 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
           // attempt: the run stops retryable before any round counter moves, whatever the brief tolerates
           const waiting = outs.findIndex((x) => isWaiting(x.cause));
           if (waiting >= 0) {
-            const cause = outs[waiting].cause!;
-            const w = waitingHalt(cause, now(), pending[waiting].text);
-            return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- topic ${topic}` }, n, {
-              retryable: true,
-              cause,
-              ...(w.notBefore && { notBefore: w.notBefore }),
-            });
+            const w = waitingHalt(outs[waiting].cause!, now(), pending[waiting].text);
+            return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- topic ${topic}` }, n, w.extra);
           }
           if (brief === 'studies.md') {
             const r = readJson<StudiesRounds>(join(dir, STUDIES_ROUNDS_FILE)) ?? { rounds: [] };

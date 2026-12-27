@@ -646,13 +646,7 @@ async function shortsPass(topic: string, storyId: string, c: ReleaseContext): Pr
       retryable ? 'step-failed' : 'awaiting-person',
       `Short ${h.id} halted ${h.halt.kind}: ${h.halt.why}`,
       h.halt.unblock,
-      retryable
-        ? {
-            retryable: true,
-            ...(h.halt.notBefore && { notBefore: h.halt.notBefore }),
-            ...(h.halt.cause && { cause: h.halt.cause }),
-          }
-        : undefined,
+      retryable ? { retryable: true, notBefore: h.halt.notBefore, cause: h.halt.cause } : undefined,
     );
   }
   return null;

@@ -22,6 +22,7 @@ import {
   clearHalt,
   type Halt,
   type HaltExtra,
+  haltFields,
   isWaiting,
   type JournalEntry,
   readJournal,
@@ -317,9 +318,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
       at: stamp(),
       runId,
       board: { stage: board.stage, next: board.next },
-      ...(extra.retryable && { retryable: true }),
-      ...(extra.notBefore && { notBefore: extra.notBefore }),
-      ...(extra.cause && { cause: extra.cause }),
+      ...haltFields(extra),
     };
     writeHalt(dir, h);
     journal({
@@ -389,11 +388,13 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
   const waited = (out: StepOutcome, step: Step, board: BoardNext): RunResult | null => {
     if (!isWaiting(out.cause)) return null;
     const w = waitingHalt(out.cause, now(), step.text);
-    return halt('step-failed', w.why, { kind: 'run', text: `npm run run -- story ${topic} ${storyId}` }, board, {
-      retryable: true,
-      cause: out.cause,
-      ...(w.notBefore && { notBefore: w.notBefore }),
-    });
+    return halt(
+      'step-failed',
+      w.why,
+      { kind: 'run', text: `npm run run -- story ${topic} ${storyId}` },
+      board,
+      w.extra,
+    );
   };
   /** What the release loop added (the ledger, the Shorts, the manifest): committed on the loop's way out. */
   const commitRelease = (board: BoardNext): RunResult | null => {
@@ -479,10 +480,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
         },
         n,
       );
-    const stop = blocked(out, n);
+    const stop = blocked(out, n) ?? waited(out, step, n);
     if (stop) return stop;
-    const wait = waited(out, step, n);
-    if (wait) return wait;
     if (step.kind === 'run') {
       const g = hooks.guard('child');
       if (!g.ok) return halt('unexpected-edit', g.why, { kind: 'fix', text: 'the files were reverted' }, n);
@@ -765,10 +764,8 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
             },
             n,
           );
-        const stop = blocked(out, n);
+        const stop = blocked(out, n) ?? waited(out, step, n);
         if (stop) return stop;
-        const wait = waited(out, step, n);
-        if (wait) return wait;
         if (step.kind === 'run') {
           const g = hooks.guard('child');
           if (!g.ok) return halt('unexpected-edit', g.why, { kind: 'fix', text: 'the files were reverted' }, n);

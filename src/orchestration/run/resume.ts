@@ -163,20 +163,20 @@ export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): D
       continue;
     }
     if (retryable(h)) {
-      const since = isWaiting(h.cause) ? waitingSince(readJournal(r.dir)) : null;
-      const waited = since ? now() - Date.parse(since) : 0;
-      if (since && waited >= WAIT_BOUND_HOURS * 3_600_000) {
-        // written once, without the retryable flag or a resume time: one halt key, one mail, a date that stays put
+      // written once, without the retryable flag or a resume time: one halt key, one mail, a date that stays put
+      const spent = (why: string, text: string) => {
         const rest = { ...h };
         delete rest.retryable;
         delete rest.notBefore;
-        writeHalt(r.dir, {
-          ...rest,
-          kind: 'retries-spent',
-          why: `waited ${Math.floor(waited / 3_600_000)} hours in a row (since ${since}) on ${h.cause!.cause}: ${h.why}`,
-          unblock: { kind: 'fix', text: `${h.unblock.text} (once the account can run agents again)` },
-          at,
-        });
+        writeHalt(r.dir, { ...rest, kind: 'retries-spent', why, unblock: { kind: 'fix', text }, at });
+      };
+      const since = isWaiting(h.cause) ? waitingSince(readJournal(r.dir)) : null;
+      const waited = since ? now() - Date.parse(since) : 0;
+      if (since && waited >= WAIT_BOUND_HOURS * 3_600_000) {
+        spent(
+          `waited ${Math.floor(waited / 3_600_000)} hours in a row (since ${since}) on ${h.cause!.cause}: ${h.why}`,
+          `${h.unblock.text} (once the account can run agents again)`,
+        );
         continue;
       }
       if (h.notBefore) {
@@ -187,16 +187,7 @@ export function dueResumes(a: Automation, root = ROOT, deps: ResumeDeps = {}): D
       const attempt = resumesSince(r.dir, h);
       const backoff = a.runs.retryBackoffMinutes;
       if (attempt >= backoff.length) {
-        // written once, without the retryable flag: one halt key, one mail, a date that stays put
-        const rest = { ...h };
-        delete rest.retryable;
-        writeHalt(r.dir, {
-          ...rest,
-          kind: 'retries-spent',
-          why: `${backoff.length} retries did not clear: ${h.why}`,
-          unblock: { kind: 'fix', text: `${h.unblock.text} (after reading the step log)` },
-          at,
-        });
+        spent(`${backoff.length} retries did not clear: ${h.why}`, `${h.unblock.text} (after reading the step log)`);
         continue;
       }
       if (now() - Date.parse(h.at) >= backoff[attempt] * 60_000)

@@ -197,28 +197,35 @@ export interface Halt {
 
 /** The waiting fields a loop's halt helper passes through to `Halt`. */
 export type HaltExtra = Pick<Halt, 'retryable' | 'notBefore' | 'cause'>;
+/** The fields of `x` that are set, ready to spread into a `Halt`. */
+export const haltFields = (x: HaltExtra): HaltExtra => ({
+  ...(x.retryable && { retryable: true }),
+  ...(x.notBefore && { notBefore: x.notBefore }),
+  ...(x.cause && { cause: x.cause }),
+});
 
-/** The causes a run waits out rather than counts as a failed attempt: the machine's condition, not the story's. */
-const WAITING_CAUSES = ['usage-limit', 'rate-limit', 'api-unreachable'] as const;
-export const isWaiting = (c: AgentCause | null | undefined): c is AgentCause =>
-  !!c && (WAITING_CAUSES as readonly string[]).includes(c.cause);
-const WAITING_WORDS: Record<(typeof WAITING_CAUSES)[number], string> = {
+/** The causes a run waits out rather than counts as a failed attempt (the machine's condition, not the story's),
+ *  each with the words its halt says. */
+const WAITING_WORDS = {
   'usage-limit': 'the usage limit is reached',
   'rate-limit': 'the API rate limit was hit',
   'api-unreachable': 'the API could not be reached',
 };
+export const isWaiting = (c: AgentCause | null | undefined): c is AgentCause =>
+  !!c && Object.hasOwn(WAITING_WORDS, c.cause);
 /** A minute past a usage limit's reset: the resume never races the reset. */
 const RESET_MARGIN_MS = 60_000;
-/** The retryable halt's `why` and `notBefore` for a waiting cause met at `at` (epoch ms) by `step`: a usage limit
- *  whose reset is read and after `at` sets `notBefore`; anything else resumes by the backoff array. */
-export function waitingHalt(c: AgentCause, at: number, stepText: string): { why: string; notBefore?: string } {
+/** The retryable halt's `why` and its `extra` (retryable, the cause, `notBefore`) for a waiting cause met at `at`
+ *  (epoch ms) by `step`: a usage limit whose reset is read and after `at` sets `notBefore`; anything else resumes by
+ *  the backoff array. */
+export function waitingHalt(c: AgentCause, at: number, stepText: string): { why: string; extra: HaltExtra } {
   const step = stepText.split('\n')[0].slice(0, 120);
   const reset = c.cause === 'usage-limit' && c.resetsAtIso ? Date.parse(c.resetsAtIso) : NaN;
   const notBefore = reset > at ? new Date(reset + RESET_MARGIN_MS).toISOString() : undefined;
   const printed = c.cause === 'usage-limit' && c.resetsAt ? ` (resets ${c.resetsAt})` : '';
   return {
-    why: `${WAITING_WORDS[c.cause as (typeof WAITING_CAUSES)[number]]}${printed} at ${step}; the run resumes ${notBefore ? `after ${notBefore}` : 'by backoff'}`,
-    ...(notBefore && { notBefore }),
+    why: `${WAITING_WORDS[c.cause as keyof typeof WAITING_WORDS]}${printed} at ${step}; the run resumes ${notBefore ? `after ${notBefore}` : 'by backoff'}`,
+    extra: { retryable: true, cause: c, ...(notBefore && { notBefore }) },
   };
 }
 
