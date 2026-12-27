@@ -64,7 +64,11 @@ const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_ADMIN
 
 /** The claude argv, pure: print mode, JSON result, the role's model and effort, the budget, dontAsk with the role's
  *  Edit rules and fixed verbs allowed and the machinery denied, project settings only. Never acceptEdits, never
- *  --dangerously-skip-permissions, never a Write(...) rule (Edit rules gate Write; Write rules never match). */
+ *  --dangerously-skip-permissions, never a Write(...) rule (Edit rules gate Write; Write rules never match).
+ *  Reading is the working copy only: never a bare `Read`, `Glob` or `Grep` (a bare name is what pre-approves paths
+ *  outside the working directory; under dontAsk a read outside it is then auto-denied), one `Read(./**)` anchored at
+ *  the cwd, and no `Glob(...)` or `Grep(...)` rule (they never match: `Read(...)` rules govern all three tools).
+ *  `npm run probe:agent-read` proves it against the real CLI. */
 export function agentArgs(a: Automation, r: AgentRequest, g: RoleGrant = grantFor(r.role, r.subject)): string[] {
   return [
     '-p',
@@ -83,9 +87,7 @@ export function agentArgs(a: Automation, r: AgentRequest, g: RoleGrant = grantFo
     '--setting-sources',
     'project',
     '--allowedTools',
-    'Read',
-    'Glob',
-    'Grep',
+    'Read(./**)',
     ...(g.web ? ['WebSearch', 'WebFetch'] : []),
     ...g.writable.map((p) => `Edit(${p})`),
     ...g.shell,

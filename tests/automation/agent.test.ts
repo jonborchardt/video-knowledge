@@ -2,9 +2,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { loadAutomation } from '../../src/shared/automation';
+import { AGENT_ROLES, loadAutomation } from '../../src/shared/automation';
 import { agentArgs, agentEnv, parseResult, runAgent, UNATTENDED, usageOf } from '../../src/orchestration/run/agent';
-import { CONTENT_ROLES, grantFor } from '../../src/orchestration/run/roles';
+import { CONTENT_ROLES, deniedFor, grantFor } from '../../src/orchestration/run/roles';
 
 const tmp = mkdtempSync(join(tmpdir(), 'vk-agent-'));
 const REAL = join(process.cwd(), 'tests', 'fixtures', 'automation', 'claude-result.json');
@@ -60,6 +60,34 @@ describe('agentArgs', () => {
     expect(denied).toContain('Edit(src/modules/video/remotion/theme.ts)');
     expect(denied).toContain('Edit(src/modules/video/remotion/Video.tsx)');
     expect(args).toContain('Bash(npm run video -- frames *)');
+  });
+  it('every role reads the working copy only: one Read(./**), never a bare Read, Glob or Grep (ticket 0716)', () => {
+    for (const role of AGENT_ROLES) {
+      const args = agentArgs(a, req({ role }));
+      const allowed = args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--disallowedTools'));
+      for (const bare of ['Read', 'Glob', 'Grep']) expect(allowed).not.toContain(bare);
+      expect(allowed.some((x) => x.startsWith('Glob(') || x.startsWith('Grep('))).toBe(false);
+      expect(allowed.filter((x) => x.startsWith('Read('))).toEqual(['Read(./**)']);
+      // the rest of the segment is the grant, unchanged: the web tools, the Edit rules, the fixed verbs
+      const g = grantFor(role, subject);
+      expect(allowed).toEqual([
+        'Read(./**)',
+        ...(g.web ? ['WebSearch', 'WebFetch'] : []),
+        ...g.writable.map((p) => `Edit(${p})`),
+        ...g.shell,
+      ]);
+      const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--append-system-prompt'));
+      expect(denied).toEqual(deniedFor(role));
+      for (const must of [
+        'Read(.env)',
+        'Read(.env.*)',
+        'Read(.secrets/**)',
+        'Read(topics/**/run/**)',
+        'Read(.automation/**)',
+        'Read(.git/**)',
+      ])
+        expect(denied).toContain(must);
+    }
   });
   it('a resume passes the session id instead of a fresh session', () => {
     const args = agentArgs(a, req({ resume: 'sess-1' }));
