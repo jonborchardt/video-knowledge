@@ -1,6 +1,6 @@
-// The analytics client the pull asks: the channel's own numbers for one video over one date range. This ticket has
-// only the fake (a JSON state file named by AUDIENCE_FAKE, tests only; nothing in the repo sets it); the real client
-// over the YouTube Analytics API and its token come later, and may reshape this interface against the API reference.
+// The analytics client the pull asks: the channel's own numbers for one video over one date range. The real client is
+// `analyticsClient` (youtube-analytics.ts, the YouTube Analytics API); the fake here (a JSON state file named by
+// AUDIENCE_FAKE, tests only; nothing in the repo sets it) answers the same interface.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 /** Inclusive dates, `YYYY-MM-DD` (UTC). */

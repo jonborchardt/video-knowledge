@@ -42,9 +42,10 @@ function allStories(root: string): { topic: string; storyId: string }[] {
 }
 
 /** Pulls every public output (or one story's) and writes the history once every query has answered, so a failure
- *  leaves the file as it was. A pull whose range end matches an entry's replaces it; a later one appends. */
+ *  leaves the file as it was. A pull whose range end matches an entry's replaces it; a later one appends. `client` is
+ *  one client, or one per topic (the real client's token is its commission's). */
 export async function pull(
-  client: AnalyticsClient,
+  clientOf: AnalyticsClient | ((topic: string) => AnalyticsClient),
   opts: { root?: string; today?: Date; topic?: string; storyId?: string } = {},
 ): Promise<{ entries: HistoryEntry[]; end: string }> {
   const root = opts.root ?? ROOT;
@@ -59,6 +60,7 @@ export async function pull(
       if (!v) continue;
       const lifetime: DateRange = { start: v.publishedAt.slice(0, 10), end };
       if (lifetime.start > end) continue;
+      const client = typeof clientOf === 'function' ? clientOf(topic) : clientOf;
       entries.push({
         topic,
         storyId,
