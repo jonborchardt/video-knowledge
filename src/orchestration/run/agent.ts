@@ -145,8 +145,8 @@ export function baseEnv(env: NodeJS.ProcessEnv, also?: RegExp): NodeJS.ProcessEn
 
 /** The one credential an agent gets: an unattended `claude` under `--setting-sources project` has no other login. */
 export const AGENT_TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
-/** The key families `secretsOf` (notify.ts) redacts, plus the agent's token; read here because notify.ts imports the
- *  runner, which imports this file. */
+/** The names whose values are redacted from agent output and mail bodies (`secretsOf` in notify.ts, `secretValues`
+ *  in steps.ts): the secret families and the agent's token. */
 export const REDACTED_KEY = new RegExp(`^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_|${AGENT_TOKEN}$)`);
 const STDERR_TAIL = 4000;
 
