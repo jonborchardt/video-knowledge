@@ -23,6 +23,7 @@ const DOCS = [
     'script',
     'shorts',
     'social',
+    'audience',
     'stories',
     'storyboard',
     'topic-discovery',
