@@ -1,10 +1,14 @@
-// One run per story: a lock file with the owner's pid and a heartbeat. Live while the pid is alive (whatever the
-// heartbeat age: a render can go quiet for an hour); a dead owner's lock is taken over and the caller journals it.
+// One run per story: a lock file with the owner's pid, its process start and a heartbeat. Live while that process is
+// (whatever the heartbeat age: a render can go quiet for an hour): the pid alive and, when the lock records
+// `processStartedAt`, the OS start time of that pid within 10 s before to 60 s after it (`sameProcess` in proc.ts;
+// Windows reuses pids). A lookup that cannot answer counts as alive. A dead owner's lock is taken over and the caller
+// journals it.
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, unlinkSync, writeSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readJson, scriptDir, scriptDirs, writeJsonAtomic } from '../../shared/io';
+import { alive as pidAlive, ownStartMs, processStartMs, sameProcess } from './proc';
 
 const LOCK = 'lock.json';
 const RUN_DIR = 'run';
@@ -14,6 +18,8 @@ export interface Lock {
   pid: number;
   host: string;
   startedAt: string;
+  /** When the owner's process started (ISO, the real clock), so a reused pid is told apart; absent on older locks. */
+  processStartedAt?: string;
   heartbeatAt: string;
   command: string;
   /** The child or agent running now, so a takeover can kill it (Windows children outlive a killed parent). */
@@ -29,14 +35,13 @@ export interface Lock {
 /** The tick's lock folder, under `.automation/`. */
 export const TICK_LOCK = 'tick';
 
-const pidAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+type Alive = (pid: number) => boolean;
+type StartTime = (pid: number) => number | null;
+
+/** Whether a lock's owner still runs. The injection rule: the pid check is `alive` or the real one; the start-time
+ *  lookup is `startTime` when given, else the real OS lookup when `alive` is not injected, else none (pid alone). */
+const live = (l: Lock, alive?: Alive, startTime?: StartTime): boolean =>
+  sameProcess(l.pid, l.processStartedAt, alive ?? pidAlive, startTime ?? (alive === undefined ? processStartMs : null));
 
 export const readLock = (dir: string): Lock | null => readJson<Lock>(join(dir, LOCK));
 
@@ -48,25 +53,27 @@ export function acquire(
     staleMinutes?: number;
     now?: () => number;
     alive?: (pid: number) => boolean;
+    startTime?: (pid: number) => number | null;
     pid?: number;
     /** Test hook: runs between the read and the exclusive create. */
     onBeforeWrite?: () => void;
   } = {},
 ): { lock: Lock; tookOver: Lock | null } | { held: Lock } {
-  const alive = opts.alive ?? pidAlive;
   const now = new Date((opts.now ?? Date.now)()).toISOString();
   const path = join(dir, LOCK);
   mkdirSync(dir, { recursive: true });
   // read, then create exclusively (O_EXCL): a lock that appears in between wins, whoever holds it
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = readLock(dir);
-    if (current && alive(current.pid)) return { held: current };
+    if (current && live(current, opts.alive, opts.startTime)) return { held: current };
     opts.onBeforeWrite?.();
+    const pid = opts.pid ?? process.pid;
     const lock: Lock = {
       runId: randomUUID().slice(0, 8),
-      pid: opts.pid ?? process.pid,
+      pid,
       host: hostname(),
       startedAt: now,
+      ...(pid === process.pid ? { processStartedAt: new Date(ownStartMs()).toISOString() } : {}),
       heartbeatAt: now,
       command,
     };
@@ -113,9 +120,9 @@ export function setWriting(dir: string, lock: Lock, files: string[] | null): voi
 
 /** What a live tick's verb is writing and will commit itself (repo-relative, as `ownedFiles` names them); nothing
  *  when no tick runs, it is between verbs, or it died. */
-export const tickWriting = (root: string, alive: (pid: number) => boolean = pidAlive): string[] => {
+export const tickWriting = (root: string, alive?: Alive, startTime?: StartTime): string[] => {
   const l = readLock(join(root, '.automation', TICK_LOCK));
-  return l && alive(l.pid) ? (l.writing ?? []) : [];
+  return l && live(l, alive, startTime) ? (l.writing ?? []) : [];
 };
 
 export function heartbeat(dir: string, lock: Lock, now: () => number = Date.now): void {
@@ -125,12 +132,12 @@ export function heartbeat(dir: string, lock: Lock, now: () => number = Date.now)
 }
 
 /** Every story folder under `root` whose lock belongs to a live process, as `<topic>/<slug>` dir paths. */
-export function aliveLocks(root: string, alive: (pid: number) => boolean = pidAlive): string[] {
+export function aliveLocks(root: string, alive?: Alive, startTime?: StartTime): string[] {
   return scriptDirs(root)
     .map((d) => join(d.dir, RUN_DIR))
     .filter((dir) => {
       const l = readLock(dir);
-      return l !== null && alive(l.pid);
+      return l !== null && live(l, alive, startTime);
     });
 }
 
@@ -141,7 +148,8 @@ export function storyRunLive(
   root: string,
   topic: string,
   storyId: string,
-  alive: (pid: number) => boolean = pidAlive,
+  alive?: Alive,
+  startTime?: StartTime,
 ): boolean {
   // the story's own run folder and each of its Shorts' (aliveLocks reads the story folders only)
   const dir = scriptDir(topic, storyId, root);
@@ -149,7 +157,7 @@ export function storyRunLive(
   const runs = [dir, ...(existsSync(shorts) ? readdirSync(shorts).map((s) => join(shorts, s)) : [])];
   return runs.some((d) => {
     const l = readLock(join(d, RUN_DIR));
-    return l !== null && alive(l.pid);
+    return l !== null && live(l, alive, startTime);
   });
 }
 
