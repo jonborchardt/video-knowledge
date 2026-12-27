@@ -11,6 +11,7 @@ import { type OutboxEntry, secretsOf, unsentOutbox } from './notify';
 import { redact } from '../../shared/redact';
 import { lastSlot, readSchedule, updateSchedule } from './schedule';
 import type { StatusRow } from './status';
+import { MIN_REVIEWS, type ReviewRow, reviewRollup } from './usage';
 
 export interface DigestExtra {
   liveThisWeek?: { topic: string; storyId: string; url: string }[];
@@ -24,6 +25,7 @@ export interface DigestExtra {
   queue?: { readyStories: number; approvedTopics: number; awaitingApproval: number };
   spend?: { weekUsd: number; perWeekUsd: number };
   halts?: HaltTally; // the period's halts by cause class (ticket 0712)
+  reviewers?: ReviewRow[]; // every review ever recorded, by brief and model version (ticket 0715)
   secrets?: string[]; // what a body must never carry; the environment's secret families by default
 }
 
@@ -101,6 +103,22 @@ const haltLines = (t: HaltTally): string[] => [
   ]),
   ...t.unread.map((p) => `Not counted (journal could not be read): ${p}`),
 ];
+/** One row per brief and model version: a rate only from MIN_REVIEWS recorded reviews; informational only. */
+const reviewerLines = (rows: ReviewRow[]): string[] => [
+  '',
+  '## Reviewers',
+  ...(rows.length ? [] : ['no reviews recorded']),
+  ...rows.map((r) =>
+    [
+      `- ${r.brief} on ${r.model}: `,
+      r.recorded >= MIN_REVIEWS
+        ? `${r.sentBack} of ${r.recorded} sent back (${Math.round((100 * r.sentBack) / r.recorded)}%)`
+        : `not judged (${r.sentBack} sent back of ${r.recorded} recorded)`,
+      r.notRecorded > 0 ? `, ${r.notRecorded} not recorded` : '',
+      `, ${r.sameModel} of ${r.reviews} with the reviewer on the writer's model`,
+    ].join(''),
+  ),
+];
 const h = (n: number) => (n === 1 ? '1 hour' : `${Math.round(n)} hours`);
 
 export function renderDigest(rows: StatusRow[], extra: DigestExtra, a: Automation): Omit<OutMail, 'messageId'> {
@@ -148,6 +166,7 @@ export function renderDigest(rows: StatusRow[], extra: DigestExtra, a: Automatio
       ),
     ),
     ...(extra.halts ? haltLines(extra.halts) : []),
+    ...(extra.reviewers ? reviewerLines(extra.reviewers) : []),
     ...section(
       'Mail that could not be sent',
       (extra.unsent ?? []).map((e) => `- ${e.kind} "${e.subject}" to ${e.to} (${e.attempts} attempts)`),
@@ -192,6 +211,7 @@ export async function sendDigestIfDue(
         unsent: extra.unsent ?? unsentOutbox(root),
         questions: extra.questions ?? openCorQuestions(root, now()),
         halts: extra.halts ?? tallyHalts(root, now() - DIGEST_PERIOD_MS, now()),
+        reviewers: extra.reviewers ?? reviewRollup(root),
       },
       a,
     ),

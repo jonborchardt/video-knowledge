@@ -62,7 +62,7 @@ retryable failure resumes by backoff, a person's step halts `awaiting-person`.
 
 `run/tick.ts` is the scheduled short pass (preflight in `preflight.ts`, the outbox and halt emails in `notify.ts`,
 the digest in `digest.ts`, whose "Halts by cause" section (`tallyHalts`, ticket 0712) counts the 7 days' journaled
-halts per `haltCause` class as `n of m`, a halt rewritten by a failed resume counted once, resume decisions and stuck detection in `resume.ts`, what is due in `schedule.ts`);
+halts per `haltCause` class as `n of m`, a halt rewritten by a failed resume counted once, and whose "Reviewers" section (`reviewRollup` in `usage.ts`, ticket 0715) prints each reviewer brief's send-back rate per model version over all history as `n of m` (`not judged` under `MIN_REVIEWS` recorded; an `unknown` or missing outcome is `not recorded`; informational, gating nothing), resume decisions and stuck detection in `resume.ts`, what is due in `schedule.ts`);
 `run/work.ts` runs one due long job (in order: a launch, a resume, a release loop, the production pick in `pick.ts`,
 a discovery, a topic run, a scan) and exits; the scheduled task is `work --job launch` with "Do not start a new
 instance", so no agent-written code runs unattended; `run/view.ts` is the admin tab's model. The tick commits what

@@ -17,6 +17,7 @@ import type { ModelUsage } from './agent';
 import { discoveryRecords } from './discovery-state';
 import { type AttemptRecord, type JournalEntry, RUN_DIR, readAttempts, readJournal, runFolders } from './journal';
 import { isoWeek, weekSpend } from './runner';
+import type { ReviewRecord } from './review-outcome';
 import { roleOf } from './steps';
 import { join } from 'node:path';
 
@@ -49,6 +50,8 @@ export interface Attempt {
   round: number | null;
   /** The journal line index of the folder's last `finish` before this attempt, or -1: the per-run rollup's boundary. */
   runStart: number;
+  /** A review step's outcome as ticket 0714 recorded it on the line or the discovery run (absent: not recorded). */
+  review?: ReviewRecord;
 }
 
 const fromRecord = (r: AttemptRecord, dir: string, topic: string, storyId: string, runStart: number): Attempt => ({
@@ -102,6 +105,7 @@ const fromLine = (
   line,
   round: null,
   runStart,
+  ...(e.review && { review: e.review }),
 });
 
 /** Every agent attempt under `root`, once each, oldest first within a folder. */
@@ -126,7 +130,8 @@ export function attempts(root = ROOT): Attempt[] {
       if (e.kind !== 'prompt') return;
       const recs = byLine.get(line);
       if (recs) {
-        for (const r of recs) out.push(fromRecord(r, dir, f.topic, f.storyId, runStart));
+        for (const r of recs)
+          out.push({ ...fromRecord(r, dir, f.topic, f.storyId, runStart), ...(e.review && { review: e.review }) });
         byLine.delete(line);
       } else out.push(fromLine(e, line, dir, f.topic, f.storyId, runStart));
     });
@@ -157,6 +162,7 @@ export function attempts(root = ROOT): Attempt[] {
         line: null,
         round: null,
         runStart: -1,
+        ...(r.review && { review: r.review }),
       });
       if (run.session !== null || run.error) out.push(one(inst, 'discovery', run));
       for (const [slug, rev] of Object.entries(run.reviews)) out.push(one(`${inst}/${slug}`, 'proposalReview', rev));
@@ -253,4 +259,53 @@ export function estimate(role: string, model: string, root = ROOT, all = attempt
   const usd = obs.map((a) => a.costUsd).sort((x, y) => x - y);
   const ms = obs.map((a) => a.ms ?? 0).sort((x, y) => x - y);
   return { n: obs.length, medianUsd: quantile(usd, 0.5), p75Usd: quantile(usd, 0.75), medianMs: quantile(ms, 0.5) };
+}
+
+/** Reviews per (brief, model version) before the digest prints a rate (ticket 0715). */
+export const MIN_REVIEWS = 20;
+export interface ReviewRow {
+  brief: string;
+  /** The version that cost most across the review's attempts, or `unknown`. */
+  model: string;
+  reviews: number;
+  /** Outcome `passed` or `sent-back`: the rate's m. */
+  recorded: number;
+  /** The rate's n. */
+  sentBack: number;
+  /** Outcome `unknown`, or no outcome on the line (before 0714): never a pass. */
+  notRecorded: number;
+  /** Reviews whose reviewer ran on the writer's model alias (0714's `sameModel`). */
+  sameModel: number;
+}
+const REVIEWER_ROLES = new Set(['reviewer', 'proposalReview', 'draftReview']);
+
+/** Every review in all recorded history, one per journal line (its rounds and resumed runs are one review) or
+ *  discovery proposal review, by brief and model version. Informational: the digest prints it, nothing gates on it. */
+export function reviewRollup(root = ROOT, all = attempts(root)): ReviewRow[] {
+  const reviews = new Map<string, Attempt[]>();
+  for (const a of all) {
+    if (!REVIEWER_ROLES.has(a.role)) continue;
+    const k = a.line === null ? a.key : `${a.topic}/${a.storyId}#${a.line}`;
+    reviews.set(k, [...(reviews.get(k) ?? []), a]);
+  }
+  const rows = new Map<string, ReviewRow>();
+  for (const as of reviews.values()) {
+    const review = as.find((a) => a.review)?.review;
+    const brief =
+      review?.brief ??
+      /briefs\/([\w-]+\.md)/.exec(as[0].step)?.[1] ??
+      (as[0].role === 'proposalReview' ? 'proposal-review.md' : as[0].role);
+    const cost = new Map<string, number>();
+    for (const m of as.flatMap((a) => a.models)) cost.set(m.model, (cost.get(m.model) ?? 0) + m.costUsd);
+    const model = [...cost].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 'unknown';
+    const k = `${brief}|${model}`;
+    let r = rows.get(k);
+    if (!r) rows.set(k, (r = { brief, model, reviews: 0, recorded: 0, sentBack: 0, notRecorded: 0, sameModel: 0 }));
+    r.reviews++;
+    if (review?.outcome === 'passed' || review?.outcome === 'sent-back') r.recorded++;
+    else r.notRecorded++;
+    if (review?.outcome === 'sent-back') r.sentBack++;
+    if (review?.sameModel === true) r.sameModel++;
+  }
+  return [...rows.values()].sort((x, y) => x.brief.localeCompare(y.brief) || x.model.localeCompare(y.model));
 }
