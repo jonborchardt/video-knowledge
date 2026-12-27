@@ -40,6 +40,7 @@ import {
 import { type Lock, acquire, heartbeat, release, setChild } from './lock';
 import { killTree } from './proc';
 import { blockHalt } from './agent-block';
+import { fileRecurringHalt } from './recurring-halt';
 import { type RoleGrant, grantFor } from './roles';
 import { type RunResult, addSpend, isoWeek, runValidate, weekSpend } from './runner';
 import { claimEdit, claimedBy } from '../../modules/topic-discovery';
@@ -70,6 +71,8 @@ export interface TopicRunOptions {
     guard?: (scope: 'agent' | 'child') => { ok: boolean; why: string; kept?: string[] };
   };
   argvOf?: StepContext['argvOf'];
+  /** The bound on each `orch` call a recurring halt makes (tests shorten it); default 30 s. */
+  orchTimeoutMs?: number;
 }
 
 const FORBIDDEN = /--replace-cited|--force\b/;
@@ -244,6 +247,7 @@ export async function runTopic(topic: string, a: Automation, o: TopicRunOptions 
     const h: Halt = { kind, stage: n.stage, why, unblock, at: stamp(), runId, board: { stage: n.stage, next: n.next } };
     writeHalt(dir, h);
     journal({ stage: n.stage, next: n.next, step: kind, kind: 'halt', attempt, error: why });
+    fileRecurringHalt(a, h, { root, dir, env: o.env, timeoutMs: o.orchTimeoutMs, journal });
     flushReviews();
     clearInterval(beat);
     release(dir, lock);

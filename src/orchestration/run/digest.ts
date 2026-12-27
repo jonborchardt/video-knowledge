@@ -1,17 +1,16 @@
 // The weekly digest (spec §11): what went live, what is in production, what is blocked and the unblock, what waits on
 // the person, what was parked and why, the outbox's unsent mail, the queue quantities of §5.4 and the week's spend.
 // Rendered from the status rows and what later phases hand in through DigestExtra; sent once per configured slot.
-import { join, relative } from 'node:path';
 import type { Automation } from '../../shared/automation';
-import { ROOT, topicsDir } from '../../shared/io';
+import { ROOT } from '../../shared/io';
 import { HALT_CAUSES, type HaltCause, haltCause } from '../halt-cause';
-import { readJournal, RUN_DIR } from './journal';
+import { journaledHalts } from './journal';
 import { type OutMail, type Question, type QuestionState, openCorQuestions } from '../../modules/mail';
 import type { Mailer } from './mailer';
 import { type OutboxEntry, secretsOf, unsentOutbox } from './notify';
 import { redact } from '../../shared/redact';
 import { lastSlot, readSchedule, updateSchedule } from './schedule';
-import { runFolders, type StatusRow } from './status';
+import type { StatusRow } from './status';
 
 export interface DigestExtra {
   liveThisWeek?: { topic: string; storyId: string; url: string }[];
@@ -71,31 +70,13 @@ export interface HaltTally {
 
 export const DIGEST_PERIOD_MS = 7 * 86400_000;
 
-/**
- * Every halt of every run journal that opened in (from, to]. A halt line repeats the open halt (a failed resume, the
- * article pass's re-journaled halt) when its step and stage both equal that halt's and no `finish` came between;
- * any other halt line opens a new halt, dated by its first line.
- */
+/** Every halt of every run journal that opened in (from, to] (`journaledHalts`: a repeat of the open halt is one). */
 export function tallyHalts(root: string, from: number, to: number): HaltTally {
   const kinds = new Map<string, number>();
-  const unread: string[] = [];
-  for (const d of runFolders(root)) {
-    const run = join(d.dir, RUN_DIR);
-    let journal;
-    try {
-      journal = readJournal(run);
-    } catch {
-      unread.push(relative(topicsDir(root), join(run, 'journal.jsonl')).replaceAll('\\', '/'));
-      continue;
-    }
-    let open: { step: string; stage: string } | null = null;
-    for (const e of journal) {
-      if (e.kind === 'finish') open = null;
-      if (e.kind !== 'halt' || (open && open.step === e.step && open.stage === e.stage)) continue;
-      open = { step: e.step, stage: e.stage };
-      const t = Date.parse(e.at);
-      if (t > from && t <= to) kinds.set(e.step, (kinds.get(e.step) ?? 0) + 1);
-    }
+  const { halts, unread } = journaledHalts(root);
+  for (const { entry: e } of halts) {
+    const t = Date.parse(e.at);
+    if (t > from && t <= to) kinds.set(e.step, (kinds.get(e.step) ?? 0) + 1);
   }
   const byCount = (a: { count: number }, b: { count: number }) => b.count - a.count;
   const causes = HALT_CAUSES.map((cause) => {

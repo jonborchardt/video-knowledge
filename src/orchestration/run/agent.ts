@@ -67,7 +67,7 @@ export const UNATTENDED =
 const SECRET_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_ADMIN)/;
 /** The key families `secretsOf` (notify.ts) redacts; read here because notify.ts imports the runner, which imports
  *  this file. */
-const REDACTED_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
+export const REDACTED_KEY = /^(MAIL_|X_|AZURE_|YOUTUBE_|APPROVAL_|OPENAI_|ANTHROPIC_)/;
 const STDERR_TAIL = 4000;
 
 /** The claude argv, pure: print mode, JSON result, the role's model and effort, the budget, dontAsk with the role's

@@ -32,6 +32,7 @@ import { acquire, aliveLocks, heartbeat, type Lock, release, setChild } from './
 import { alive, killTree } from './proc';
 import { grantFor } from './roles';
 import { blockHalt } from './agent-block';
+import { fileRecurringHalt } from './recurring-halt';
 import {
   envFor,
   execStep as realExecStep,
@@ -80,6 +81,8 @@ export interface RunOptions {
   releaseMail?: ReleaseContext['mail'];
   /** Tests override automation.json's review.draft. */
   policy?: ReleaseContext['policy'];
+  /** The bound on each `orch` call a recurring halt makes (tests shorten it); default 30 s. */
+  orchTimeoutMs?: number;
 }
 
 /** Under the story's run folder: the change request the last notes pass answered (its build and notes). */
@@ -336,6 +339,7 @@ export async function runStory(topic: string, storyId: string, a: Automation, o:
     };
     writeHalt(dir, h);
     journal({ stage: board.stage, next: board.next, step: kind, kind: 'halt', attempt, error: why });
+    fileRecurringHalt(a, h, { root, dir, env: o.env, timeoutMs: o.orchTimeoutMs, journal });
     flushReviews();
     clearInterval(beat);
     release(dir, lock);
