@@ -46,6 +46,12 @@ describe('automation.json', () => {
     expect(DEFAULTS.enabled.research).toBe(false);
     expect(loadAutomation().enabled.research).toBe(false);
   });
+  it('recurring tickets have their own boolean switch, off by default (ticket 0713)', () => {
+    expect(DEFAULTS.enabled.recurringTickets).toBe(false);
+    expect(automationProblems({ enabled: { recurringTickets: 'yes' } })).toContain(
+      'enabled.recurringTickets: expected a boolean',
+    );
+  });
   it('the committed file is valid (which features are on is the policy, not a test)', () =>
     expect(() => loadAutomation()).not.toThrow());
 });

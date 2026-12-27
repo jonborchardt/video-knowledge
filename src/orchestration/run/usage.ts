@@ -15,9 +15,8 @@
 import { ROOT } from '../../shared/io';
 import type { ModelUsage } from './agent';
 import { discoveryRecords } from './discovery-state';
-import { type AttemptRecord, type JournalEntry, RUN_DIR, readAttempts, readJournal } from './journal';
+import { type AttemptRecord, type JournalEntry, RUN_DIR, readAttempts, readJournal, runFolders } from './journal';
 import { isoWeek, weekSpend } from './runner';
-import { runFolders } from './status';
 import type { ReviewRecord } from './review-outcome';
 import { roleOf } from './steps';
 import { join } from 'node:path';
