@@ -6,7 +6,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commissionOf, isFixtureTopic } from '../../config/site';
-import type { Automation } from '../../shared/automation';
+import { type Automation, DEFAULTS } from '../../shared/automation';
 import type { Mailer } from './mailer';
 import { ROOT, scriptDir, topicsDir } from '../../shared/io';
 import { loadDecisions, topicBoard } from '../production';
@@ -15,7 +15,7 @@ import { standingBlock } from './agent-block';
 import { readLock } from './lock';
 import { alive } from './proc';
 import { releasePending } from './release';
-import { publishedAt } from './resume';
+import { nextRetry, publishedAt } from './resume';
 import { statusOf } from './status';
 import { pickJob } from './pick';
 import { type RunResult, runStory, runValidate } from './runner';
@@ -73,8 +73,6 @@ export interface WorkReport {
   result?: RunResult;
 }
 
-/** The status row of a topic run (`statusOf`): its halt resumes through the topic runner, never a story run. */
-const RESEARCH_ROW = 'research';
 const sameJob = (x: Job, y: Job) => x.kind === y.kind && x.topic === y.topic && x.storyId === y.storyId;
 
 export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | null {
@@ -87,17 +85,13 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
   // a lapsed login or a far-off limit (agent-block.ts): every other job runs an agent, so none starts
   if (standingBlock(root, (deps.now ?? Date.now)())) return null;
   const due: DueResume[] = readSchedule(root).due ?? [];
-  const topicRuns = statusOf(root, deps.alive ?? alive).filter(
-    (r) => r.state === 'running' && r.storyId === RESEARCH_ROW,
-  ).length;
-  const topicRoom = topicRuns < a.runs.maxConcurrentTopicRuns;
-  for (const d of due) {
-    // a topic run's halt (the row `research`) resumes as a topic run, under a topic job's own rules
-    if (d.storyId === RESEARCH_ROW ? !(a.enabled.research && topicRoom) : !storyRoom) continue;
-    if (d.storyId !== RESEARCH_ROW && publishedAt(d.topic, d.storyId, root)) continue; // live: nothing left to resume
-    const job: Job = { kind: 'resume', topic: d.topic, storyId: d.storyId, why: `due resume (${d.why})` };
-    if (!skip.some((s) => sameJob(s, job))) return job;
-  }
+  if (storyRoom)
+    for (const d of due) {
+      if (d.storyId === 'research') continue; // never a story resume: a topic job brings it back (`topicJobs`)
+      if (publishedAt(d.topic, d.storyId, root)) continue; // live: nothing left to resume
+      const job: Job = { kind: 'resume', topic: d.topic, storyId: d.storyId, why: `due resume (${d.why})` };
+      if (!skip.some((s) => sameJob(s, job))) return job;
+    }
   // release loops (spec §4.4): a packaged story with an automation step pending, not halted, not running
   if (storyRoom)
     for (const job of (deps.releases ?? (() => releaseJobs(a, root, deps.alive ?? alive)))())
@@ -114,11 +108,14 @@ export function nextJob(a: Automation, root = ROOT, deps: WorkDeps = {}): Job | 
   }
   // topic runs (phase 5): an approved proposal not yet researched, under the topic-run concurrency cap, only with
   // enabled.research (approval authorises the topic; the flag authorises the spend)
-  if (a.enabled.research && topicRoom)
-    for (const job of (deps.topics ?? (() => topicJobs(root, deps.alive ?? alive)))())
+  const topicRuns = statusOf(root, deps.alive ?? alive).filter(
+    (r) => r.state === 'running' && r.storyId === 'research',
+  ).length;
+  if (a.enabled.research && topicRuns < a.runs.maxConcurrentTopicRuns)
+    for (const job of (deps.topics ?? (() => topicJobs(root, deps.alive ?? alive, a, (deps.now ?? Date.now)())))())
       if (!skip.some((s) => sameJob(s, job))) return job;
   // scans (phase 6): the public topic whose scan is oldest and due, one at a time, never while its topic runs
-  if (topicRoom)
+  if (topicRuns < a.runs.maxConcurrentTopicRuns)
     for (const job of (deps.scans ?? (() => scanJobs(a, root, (deps.now ?? Date.now)())))())
       if (!skip.some((s) => sameJob(s, job))) {
         const lock = readLock(topicRunFolder(job.topic!, root));
@@ -153,14 +150,24 @@ export function releaseJobs(a: Automation, root = ROOT, isAlive: (pid: number) =
 }
 
 /** Every approved proposal that is not researched yet (no ready story), never a fixture topic's, with no live run
- *  and no halt in its topic run folder but an `agent-blocked` one (`nextJob`, the one caller, has checked the block no longer stands:
- *  the topic is offered again, never as a story resume). */
-export function topicJobs(root = ROOT, isAlive: (pid: number) => boolean = alive): Job[] {
+ *  and no halt in its topic run folder but an `agent-blocked` one (`nextJob`, the one caller, has checked the block no
+ *  longer stands) or a retryable one whose backoff has passed with retries left (`nextRetry`): the topic is offered
+ *  again, never as a story resume (`dueResumes` skips the `research` row). */
+export function topicJobs(
+  root = ROOT,
+  isAlive: (pid: number) => boolean = alive,
+  a: Automation = DEFAULTS,
+  now = Date.now(),
+): Job[] {
   const out: Job[] = [];
   for (const { proposal } of loadProposals(root)) {
     if (proposal.status !== 'approved' || isFixtureTopic(proposal.slug) || researched(proposal.slug, root)) continue;
     const dir = topicRunFolder(proposal.slug, root);
-    if (existsSync(join(dir, 'halt.json')) && readHalt(dir)?.kind !== 'agent-blocked') continue;
+    if (existsSync(join(dir, 'halt.json'))) {
+      const halt = readHalt(dir);
+      const retryAt = halt && nextRetry(a, dir, halt);
+      if (halt?.kind !== 'agent-blocked' && !(retryAt && Date.parse(retryAt) <= now)) continue;
+    }
     const lock = readLock(dir);
     if (lock && isAlive(lock.pid)) continue;
     out.push({ kind: 'topic', topic: proposal.slug, why: `research: the approved proposal ${proposal.slug}` });
@@ -185,7 +192,7 @@ export async function work(a: Automation, root = ROOT, deps: WorkDeps = {}): Pro
       picked?.result ??
       (job.kind === 'discovery'
         ? await (deps.runDiscovery ?? ((auto) => discover(auto, discoveryDeps(deps.mail ?? null), root)))(a)
-        : job.kind === 'topic' || (job.kind === 'resume' && job.storyId === RESEARCH_ROW)
+        : job.kind === 'topic'
           ? await (deps.runTopic ?? ((t, auto) => runTopic(t, auto, { root })))(job.topic!, a)
           : job.kind === 'scan'
             ? await (deps.runScan ?? ((t, auto) => maintain(t, auto, maintainDeps(deps.mail ?? null), root)))(

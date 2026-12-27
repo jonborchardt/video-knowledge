@@ -12,6 +12,7 @@ import { dueResumes, resumesSince, retryable, stuckRows } from '../../src/orches
 import type { AgentCause } from '../../src/orchestration/run/agent-cause';
 import { readFileSync } from 'node:fs';
 import { statusOf } from '../../src/orchestration/run/status';
+import { topicRunFolder } from '../../src/orchestration/run/topic-runner';
 
 const a = { ...DEFAULTS, runs: { ...DEFAULTS.runs, retryBackoffMinutes: [15, 60, 240], stuckAfterMinutes: 180 } };
 const T = 'heat-pumps';
@@ -213,6 +214,34 @@ describe('dueResumes', () => {
     expect(
       dueResumes(a, root, { now: () => T0 + min(1000), rows: rows(root), ask: () => ({ stage: 'x', next: 'y' }) }),
     ).toEqual([]);
+  });
+  it('a halted topic run (the row research) is never a story resume, whatever its halt (ticket 0733)', () => {
+    const root = fresh();
+    const dir = topicRunFolder(T, root);
+    writeHalt(dir, halt({ stage: 'collect', board: { stage: 'collect', next: 'agent: collect.md' } }));
+    const asked: string[] = [];
+    const ask = (_t: string, id: string) => (asked.push(id), { stage: 'x', next: 'moved' });
+    const due = (t: number) => dueResumes(a, root, { now: () => t, rows: rows(root), ask });
+    expect(rows(root).map((r) => r.storyId)).toContain('research');
+    expect(due(T0 + min(15))).toEqual([]); // retryable and past the first backoff: still not a story resume
+    writeHalt(dir, halt({ retryable: true, notBefore: new Date(T0 + min(5)).toISOString() }));
+    expect(due(T0 + min(15))).toEqual([]); // past a usage limit's reset (ticket 0709): still not a story resume
+    writeHalt(dir, halt({ kind: 'needs-person', why: 'no approved proposal' }));
+    expect(due(T0 + min(1000))).toEqual([]); // a person's halt whose board answer moved
+    writeHalt(dir, halt({ kind: 'budget', why: 'week spent', at: '2026-11-04T10:00:00.000Z' }));
+    expect(due(Date.parse('2026-11-09T10:00:00Z'))).toEqual([]); // a budget halt after the week rolled
+    expect(asked).not.toContain('research');
+  });
+  it("a topic run's retries end in retries-spent, as a story's, with nothing queued", () => {
+    const root = fresh();
+    const dir = topicRunFolder(T, root);
+    for (let i = 0; i < 3; i++) {
+      appendJournal(dir, entry(T0 + min(i * 10), 'r', 'resume'));
+      appendJournal(dir, entry(T0 + min(i * 10 + 1), 'r', 'halt', 'timeout'));
+    }
+    writeHalt(dir, halt());
+    expect(dueResumes(a, root, { now: () => T0 + min(1000), rows: rows(root), ask: same })).toEqual([]);
+    expect(readHalt(dir)!.kind).toBe('retries-spent');
   });
 });
 
