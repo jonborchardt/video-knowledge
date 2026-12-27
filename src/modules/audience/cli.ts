@@ -11,6 +11,7 @@
 // sets it): a recording client over a JSON file instead.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { commissions } from '../../config/site';
 import { loadDotEnv, ROOT } from '../../shared/io';
 import { fakeClient, pull, report } from './index';
 import { analyticsClients, authorize } from './youtube-analytics';
@@ -45,16 +46,21 @@ async function main() {
       const i = args.indexOf('--commission');
       if (args.length !== (i < 0 ? 0 : 2) || (i >= 0 && !args[i + 1])) usage();
       const commission = i < 0 ? undefined : args[i + 1];
+      if (commission !== undefined && !Object.hasOwn(commissions, commission)) {
+        console.error(`unknown commission: ${commission} (one of ${Object.keys(commissions).join(', ')})`);
+        process.exit(1);
+      }
       const store = await authorize({
         commission,
         open: (url) => {
-          console.log(`Grant read-only analytics access in the browser (opening it now):
+          const win = process.platform === 'win32';
+          console.log(`Grant read-only analytics access in the browser (${win ? 'opening it now' : 'open this URL'}):
 ${url}`);
-          if (process.platform === 'win32') spawnSync('rundll32', ['url.dll,FileProtocolHandler', url]); // no shell parsing of &
+          if (win) spawnSync('rundll32', ['url.dll,FileProtocolHandler', url]); // no shell parsing of &
         },
       });
       console.log(
-        `stored the analytics refresh token for ${commission ?? 'the default channel'} in ${store} (gitignored)`,
+        `stored the analytics refresh token for ${commission ?? 'the shared client file'} in ${store} (gitignored)`,
       );
       break;
     }

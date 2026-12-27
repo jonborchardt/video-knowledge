@@ -61,7 +61,10 @@ async function tokenRequest(body: Record<string, string>, fetchFn: typeof fetch)
     body: form(body),
   });
   if (!r.ok)
-    throw new Error(`token request refused (${r.status}): ${(await r.text()).replace(/\s+/g, ' ').slice(0, 200)}`);
+    throw Object.assign(
+      new Error(`token request refused (${r.status}): ${(await r.text()).replace(/\s+/g, ' ').slice(0, 200)}`),
+      { status: r.status },
+    );
   return (await r.json()) as { access_token: string; refresh_token?: string; expires_in?: number };
 }
 
@@ -155,7 +158,14 @@ export function analyticsClient(
         client_secret: creds.clientSecret,
       },
       fetchFn,
-    );
+    ).catch((e: Error & { status?: number }) => {
+      // 400/401 (invalid_grant): the stored token was revoked or lapsed; the fix is a fresh consent.
+      if (e.status === 400 || e.status === 401)
+        throw new Error(`no token: the stored analytics token was refused (expired or revoked); ${AUTH_HELP}`, {
+          cause: e,
+        });
+      throw e;
+    });
     bearer = { token: t.access_token, until: Date.now() + ((t.expires_in ?? 3600) - 60) * 1000 };
     return bearer.token;
   };

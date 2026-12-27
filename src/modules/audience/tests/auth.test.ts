@@ -211,4 +211,38 @@ describe('audience pull with the real client', () => {
       expect(readFileSync(historyPath(f.root)).equals(before)).toBe(true);
     }
   });
+
+  it('a refused stored token (400 invalid_grant) gives the one no-token line and no reports GET', async () => {
+    const f = live();
+    write(join(f.root, '.secrets', 'spending.json'), { ...client, [TOKEN_KEY]: 'revoked' });
+    const env = { YOUTUBE_OAUTH_CREDENTIALS_PATH_SPENDING: '.secrets/spending.json' };
+    const calls: string[] = [];
+    const fn = (async (url: string | URL, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(url)}`);
+      return String(url).startsWith('https://oauth2.googleapis.com/token')
+        ? json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400)
+        : json({ columnHeaders: [], rows: [] });
+    }) as typeof fetch;
+    const err = await pull(analyticsClients(f.root, env, fn), { root: f.root, today }).catch((e: Error) => e);
+    expect((err as Error).message).toBe(
+      'no token: the stored analytics token was refused (expired or revoked); run `npm run audience -- auth [--commission <key>]`',
+    );
+    expect(calls).toEqual(['POST https://oauth2.googleapis.com/token']);
+  });
+});
+
+describe('audience auth --commission', () => {
+  it('refuses an unknown commission key before consent: one line naming the keys, nothing written', () => {
+    const root = tmp();
+    const shared = join(root, '.secrets', 'shared.json');
+    write(shared, client);
+    const bytes = readFileSync(shared);
+    const env: NodeJS.ProcessEnv = { ...process.env, VK_NO_DOTENV: '1', YOUTUBE_OAUTH_CREDENTIALS_PATH: shared };
+    const r = runCli('audience', ['auth', '--commission', 'spendng'], { cwd: root, env });
+    expect(r.status).toBe(1);
+    const out = (r.stdout + r.stderr).trim().split('\n');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/^unknown commission: spendng \(one of .*spending/);
+    expect(readFileSync(shared).equals(bytes)).toBe(true);
+  });
 });
