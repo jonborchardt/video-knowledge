@@ -64,13 +64,19 @@ each of its own verbs writes as the verb returns (`committing`, `ownedFiles` in 
 verb, the proposal for a topic decision, the article files and the public record for a correction, the post record;
 only on `main`, never a file that was dirty before, that a live run or a pending launch owns; the files are named
 `writing` in the tick's lock while the verb runs; a failing commit unstages and stops the rest of the pass). A story
-with a live run (`storyRunLive` in `lock.ts`: its own or a Short's) is left alone by the inbox and the due step. Everything stays off until `automation.json` turns it on; the scheduler commands are printed, never
+with a live run (`storyRunLive` in `lock.ts`: its own or a Short's) is left alone by the inbox and the due step. The
+agent block (`run/agent-block.ts`, ticket 0710): a story run, a release loop's agent or a topic run whose agent meets
+a lapsed login or a usage limit with a reset more than 12 hours away or unread (`agent-cause.ts`) writes
+`.automation/agent-block.json` once (first writer wins) and halts `agent-blocked` at once; while it stands `nextJob`
+offers only launches, the preflight names it in place of its generic Claude sentence (so the `preflight` halt and its
+one mail carry it), `status` prints it first, and the halt is neither mailed, stuck nor due; the tick deletes it on a
+`pong` or a passed reset, and the stories it halted are due again (`unblocked`), a topic run as a topic job. Everything stays off until `automation.json` turns it on; the scheduler commands are printed, never
 created. Mail is the mail module's (`src/modules/mail/`): orchestration decides what to send and when, and reaches the mailbox only through the `Mailer` seam (`run/mailer.ts`, the module's CLI as a child; `FakeMailer` in tests).
 
 An agent that ends on the machine's condition (`isWaiting` in `run/journal.ts`: the classifier's `usage-limit`,
 `rate-limit` or `api-unreachable`) is no failed attempt: the story runner, the topic runner and the release loop halt
 at once `step-failed` with `retryable`, the `cause` and, for a usage limit with a reset, `notBefore` (the reset plus a
-minute); `dueResumes` waits for `notBefore` without spending the backoff, a rate limit or an unreachable API takes
+minute; a reset more than 12 hours away or unread is the agent block above, never a waiting halt); `dueResumes` waits for `notBefore` without spending the backoff, a rate limit or an unreachable API takes
 the backoff array, and twelve hours of waiting in a row (`WAIT_BOUND_HOURS`) rewrite the halt `retries-spent`, a
 person's. A topic run's due resume (the row `research`) runs the topic runner, with `enabled.research`.
 

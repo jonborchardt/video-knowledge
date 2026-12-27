@@ -301,7 +301,14 @@ export function liveView(root = ROOT, deps: LiveDeps = {}): LiveView {
     });
     if (live)
       running.push({ key, kind, topic: f.topic, storyId: f.storyId, step, since: lock!.startedAt, pid: lock!.pid });
-    if (!live && halt && !retryable(halt) && now() - Date.parse(halt.at) >= a.runs.stuckAfterMinutes * 60_000)
+    // an agent-blocked halt is the machine-wide block's (the preflight reports it once), never a story stuck on its own
+    if (
+      !live &&
+      halt &&
+      halt.kind !== 'agent-blocked' &&
+      !retryable(halt) &&
+      now() - Date.parse(halt.at) >= a.runs.stuckAfterMinutes * 60_000
+    )
       stuck.push({ key, since: halt.at, why: `${halt.kind}: ${halt.why}` });
     for (const e of journal) activity.push(journalActivity(e, f.topic, isTopicRun ? null : f.storyId));
   }

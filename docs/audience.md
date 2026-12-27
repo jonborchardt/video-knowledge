@@ -1,12 +1,20 @@
 # Audience report
 
-What YouTube Studio says about the public videos and Shorts, read by hand from its exports; one dated section per pull.
-Numbers come from Studio's Advanced-mode exports (Content table, Lifetime; the audience-retention chart per video), never
-from an API call, and they never reach the evidence, a script or a verdict. Nothing here is automated.
+What YouTube says about the public videos and Shorts; one dated section per pull. Pull 1 was read by hand from Studio's
+Advanced-mode exports (Content table, Lifetime; the audience-retention chart per video). Pulls after Pull 1 come from the
+YouTube Analytics API through `npm run audience -- pull`, which records them in `docs/audience.json`, and
+`npm run audience -- report` writes each section from that history. The numbers never reach the evidence, a script or a
+verdict.
+
+**Columns.** A section from the API has `Output | Views | Watch time | Avg view duration | Avg % viewed`, per output and
+for all outputs, over each output's lifetime and over the last 28 days. The format has no thumbnail impressions and no
+click-through rate: they exist only in YouTube Studio (Pull 1's two extra columns came from its export). A Short's row
+keeps views, watch time and average view duration, its `Avg % viewed` left empty, with no "shown in feed" or "swiped
+away" column.
 
 **Reading guidelines.** Every available number is shown. Under 100 views a percentage is a few viewers' behaviour and
 is read as such, not as a trend; under 1,000 impressions a click-through rate is noise and is marked so; audience
-retention is read only where Studio drew the curve (it draws none under a minimum of views). A handful of views on every output are our own checks after a launch. A finding is a drop that lines up with
+retention is read only where YouTube drew the curve (it draws none under a minimum of views). A handful of views on every output are our own checks after a launch. A finding is a drop that lines up with
 a chapter or scene start; a curve that only slopes is the normal shape of any video and says nothing by itself.
 
 ## Structure to read the curves against

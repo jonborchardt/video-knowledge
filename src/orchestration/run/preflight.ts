@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Automation } from '../../shared/automation';
 import { mailConfigFromEnv } from '../../modules/mail';
+import { type AgentBlock, blockSentence } from './agent-block';
 
 export interface Preflight {
   ok: boolean;
@@ -16,6 +17,8 @@ export interface Preflight {
 export interface PreflightDeps {
   git: (args: string[]) => string;
   claude: () => boolean;
+  /** The machine-wide agent block while it stands (agent-block.ts); absent or null: none. */
+  block?: () => AgentBlock | null;
   env: NodeJS.ProcessEnv;
   freeGb: (path: string) => number;
   /** Launch jobs in progress (phase 3): the dirty paths each owns while its commit is pending. */
@@ -76,7 +79,11 @@ export function preflight(a: Automation, root: string, deps: PreflightDeps): Pre
   } catch (e) {
     problem('git rev-parse failed', (e as Error).message.split('\n')[0]);
   }
-  if (!deps.claude()) problem(`${a.agents.command} -p did not answer within 60 s: is Claude Code logged in?`);
+  const claude = deps.claude();
+  // a standing block names why Claude does not answer, in its own stable sentence, instead of the generic one
+  const block = claude ? null : (deps.block?.() ?? null);
+  if (block) problem(blockSentence(block), block.line ? `the CLI said: ${block.line}` : undefined);
+  else if (!claude) problem(`${a.agents.command} -p did not answer within 60 s: is Claude Code logged in?`);
   if (a.enabled.tick && !mailConfigFromEnv(deps.env))
     problem('mail is not configured: MAIL_SMTP_HOST, MAIL_IMAP_HOST, MAIL_USER and MAIL_PASSWORD in .env');
   if (a.enabled.tick && !a.notifications.to)

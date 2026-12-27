@@ -671,10 +671,12 @@ describe('runStory, waiting causes', () => {
   it('a real agent that hits a limit makes exactly one attempt record and one prompt line', async () => {
     const root = newRoot();
     const scenario = join(root, 'scenario.json');
+    // a reset within 12 hours: a farther one is the machine-wide agent block (ticket 0710), never a waiting halt
+    const reset = Math.floor(Date.now() / 1000) + 3600;
     writeFileSync(
       scenario,
       JSON.stringify([
-        { match: '.', actions: [], cost: 0, error: true, result: 'Claude AI usage limit reached|4102444800' },
+        { match: '.', actions: [], cost: 0, error: true, result: `Claude AI usage limit reached|${reset}` },
       ]),
     );
     const fake = { ...a, agents: { ...a.agents, command: `node ${FAKE_CLAUDE}` } };
@@ -689,7 +691,11 @@ describe('runStory, waiting causes', () => {
       ask: scripted([answer('script', 'agent: script.md', [script])]),
     });
     const dir = runDir(T, S, root);
-    expect(r.halt).toMatchObject({ kind: 'step-failed', retryable: true, notBefore: '2100-01-01T00:01:00.000Z' });
+    expect(r.halt).toMatchObject({
+      kind: 'step-failed',
+      retryable: true,
+      notBefore: new Date((reset + 60) * 1000).toISOString(),
+    });
     expect(readAttempts(dir)).toHaveLength(1);
     expect(readJournal(dir).filter((e) => e.kind === 'prompt')).toHaveLength(1);
   });

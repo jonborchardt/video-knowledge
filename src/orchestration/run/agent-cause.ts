@@ -32,16 +32,27 @@ export function agentCause(
   r: Pick<AgentResult, 'stderrTail' | 'isError' | 'text' | 'errors'>,
   now: Date,
 ): AgentCause | null {
+  return agentCauseLine(r, now)?.cause ?? null;
+}
+
+/** The cause with the line it was read from (raw: the caller redacts it before it is kept anywhere). */
+export function agentCauseLine(
+  r: Pick<AgentResult, 'stderrTail' | 'isError' | 'text' | 'errors'>,
+  now: Date,
+): { cause: AgentCause; line: string } | null {
   const lines = [r.stderrTail, ...(r.isError ? [r.text, ...r.errors] : [])].flatMap((t) => t.split(/\r?\n/));
-  if (lines.some((l) => SIGNED_OUT.test(l))) return { cause: 'signed-out' };
+  const signedOut = lines.find((l) => SIGNED_OUT.test(l));
+  if (signedOut !== undefined) return { cause: { cause: 'signed-out' }, line: signedOut };
   const usage = lines.find((l) => USAGE.test(l));
   if (usage !== undefined) {
     const m = RESET.exec(usage);
     const resetsAt = (m?.[1] ?? m?.[2])?.trim() || null;
-    return { cause: 'usage-limit', resetsAt, resetsAtIso: resetInstant(resetsAt, now) };
+    return { cause: { cause: 'usage-limit', resetsAt, resetsAtIso: resetInstant(resetsAt, now) }, line: usage };
   }
-  if (lines.some((l) => RATE.test(l))) return { cause: 'rate-limit' };
-  if (lines.some((l) => UNREACHABLE.test(l))) return { cause: 'api-unreachable' };
+  const rate = lines.find((l) => RATE.test(l));
+  if (rate !== undefined) return { cause: { cause: 'rate-limit' }, line: rate };
+  const down = lines.find((l) => UNREACHABLE.test(l));
+  if (down !== undefined) return { cause: { cause: 'api-unreachable' }, line: down };
   return null;
 }
 

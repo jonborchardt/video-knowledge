@@ -10,6 +10,7 @@ import { alive } from './proc';
 import { discoveryHalts, discoveryHaltsDir } from './discovery-state';
 import type { Question, QuestionState } from '../../modules/mail';
 import { questionLine } from './digest';
+import type { AgentBlock } from './agent-block';
 
 export interface StatusRow {
   topic: string;
@@ -103,9 +104,14 @@ function idFromDir(dir: string, slug: string, topic: string, root: string): stri
   return stories?.stories?.find((s) => storySlug(s.id) === slug)?.id ?? slug;
 }
 
-/** The runs, then the open mail questions (an answer nobody accepted yet, a question nobody answered, one that never
- *  went): where a session looks first. Listing acknowledges nothing; the verb on each line does. */
-export function renderStatus(rows: StatusRow[], questions: (Question & QuestionState)[] = []): string {
+/** A standing agent block first (agent-block.ts), then the runs, then the open mail questions (an answer nobody
+ *  accepted yet, a question nobody answered, one that never went): where a session looks first. Listing acknowledges
+ *  nothing; the verb on each line does. */
+export function renderStatus(
+  rows: StatusRow[],
+  questions: (Question & QuestionState)[] = [],
+  block: AgentBlock | null = null,
+): string {
   const runs = rows.length
     ? rows.map((r) => {
         const head = `${r.topic} ${r.storyId}: ${r.state}${r.since ? ` since ${r.since}` : ''}${r.step ? ` (${r.step})` : ''}`;
@@ -120,5 +126,10 @@ export function renderStatus(rows: StatusRow[], questions: (Question & QuestionS
         ...questions.map((q) => `  ${q.id} ${questionLine(q)}${q.about ? `; about ${q.about}` : ''}: ${q.subject}`),
       ]
     : [];
-  return [...runs, ...mail].join('\n') + '\n';
+  const blocked = block
+    ? [
+        `AGENTS BLOCKED (${block.cause}${block.resetsAtIso ? `, resets ${block.resetsAtIso}` : ''}) since ${block.at}: no agent job starts until it lifts`,
+      ]
+    : [];
+  return [...blocked, ...runs, ...mail].join('\n') + '\n';
 }
