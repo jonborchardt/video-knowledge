@@ -19,7 +19,9 @@ const deny = (reason) => {
 let input;
 try {
   input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-} catch {}
+} catch {
+  // unreadable input stays undefined and is denied below
+}
 if (typeof input?.tool_name !== 'string' || !input.tool_name)
   deny('agent-guard: could not read the hook input (not a JSON object with a tool_name), so the call is refused');
 const toPosix = (p) => p.replaceAll('\\', '/');
