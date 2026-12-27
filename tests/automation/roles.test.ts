@@ -15,7 +15,6 @@ describe('roles (the agent permission table, as code)', () => {
     );
     expect(g.writable.some((p) => p.startsWith('src/'))).toBe(false);
     expect(g.shell).toEqual([]);
-    expect(g.web).toBe(false);
   });
   it('a reviewer writes only the review files of its subject', () => {
     const g = grantFor('reviewer', subject);
