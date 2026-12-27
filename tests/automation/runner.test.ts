@@ -592,3 +592,121 @@ describe('appendRunReport', () => {
     expect(text.match(/^## Run 2026-11-08T10:00:00.000Z/gm)).toHaveLength(1);
   });
 });
+
+describe('review outcomes on the journal (ticket 0714)', () => {
+  const prompt = (path: string, extra = ''): Step => ({ kind: 'prompt', text: `Read ${path} and follow it.${extra}` });
+  const check = (text: string): Step => ({ kind: 'run', text });
+  const SCRIPT_REVIEW = 'src/modules/script/briefs/script-review.md';
+  const VALIDATE = 'npm run script -- validate t s';
+  const reviewThen = (...later: BoardNext[]): BoardNext[] => [
+    answer('script', `agent: ${SCRIPT_REVIEW} (re-review), then ${VALIDATE}`, [prompt(SCRIPT_REVIEW), check(VALIDATE)]),
+    answer('script', VALIDATE, [check(VALIDATE)]), // check-only: the review stays pending
+    ...later,
+  ];
+  const done = answer('packaged', 'done', [], null, true);
+  const lines = async (answers: BoardNext[], over: Partial<RunOptions> = {}, policy = a) => {
+    const root = newRoot();
+    let asks = 0;
+    const board = scripted(answers);
+    const r = await runStory(T, S, policy, {
+      approver: 'automated: test',
+      root,
+      git: 'none',
+      validate: () => ({ ok: true, output: '' }),
+      hooks: noGuard,
+      ask: () => (asks++, board()),
+      exec: async (_a, s) => ok({ kind: s.kind }),
+      ...over,
+    });
+    return { r, asks, journal: readJournal(runDir(T, S, root)), dir: runDir(T, S, root) };
+  };
+  const reviewOf = (journal: JournalEntry[], re: RegExp) => journal.find((e) => re.test(e.step))?.review;
+
+  it('a script review answered by a check, then by the writer, is sent back (AC1)', async () => {
+    const { journal } = await lines(
+      reviewThen(answer('script', 'agent: script.md (revise)', [prompt('src/modules/script/briefs/script.md')]), done),
+    );
+    expect(reviewOf(journal, /script-review\.md/)).toEqual({
+      brief: 'script-review.md',
+      outcome: 'sent-back',
+      sameModel: true,
+    });
+  });
+  it('a script review answered by a check, then by the storyboard or done, passed (AC2)', async () => {
+    const sb = answer('storyboard', 'agent: storyboard.md', [prompt('src/modules/script/briefs/storyboard.md')]);
+    expect(reviewOf((await lines(reviewThen(sb, done))).journal, /script-review\.md/)?.outcome).toBe('passed');
+    expect(reviewOf((await lines(reviewThen(done))).journal, /script-review\.md/)?.outcome).toBe('passed');
+  });
+  it('a visual review is sent back by a graphics answer and passed by another stage (AC3)', async () => {
+    const VR = 'src/modules/video/briefs/visual-review.md';
+    const visual = answer('graphics', `agent: ${VR} (sc3), then npm run video -- check t s`, [
+      prompt(VR, '\nScenes: sc3'),
+      check('npm run video -- check t s'),
+    ]);
+    const gfx = answer('graphics', 'agent: graphics.md (sc3)', [
+      prompt('src/modules/video/briefs/graphics.md', '\nScenes: sc3'),
+    ]);
+    const lock = answer('lock', 'agent: article.md', [prompt('src/modules/article/briefs/article.md')]);
+    const back = (await lines([visual, gfx, done])).journal;
+    expect(reviewOf(back, /visual-review\.md/)).toEqual({
+      brief: 'visual-review.md',
+      outcome: 'sent-back',
+      sameModel: true,
+    });
+    expect(reviewOf((await lines([visual, lock, done])).journal, /visual-review\.md/)?.outcome).toBe('passed');
+  });
+  it('a person halt, a stop:, a do step, the same reviewer again, or a run that ends while pending: unknown (AC4)', async () => {
+    const outcomes: (string | undefined)[] = [];
+    for (const after of [
+      [answer('validate', 'three revisions', [], { kind: 'revision-limit', why: 'three' })],
+      [answer('validate', 'stop: no candidate', [{ kind: 'do', text: 'stop: no candidate' }])],
+      [answer('review', 'watch it', [{ kind: 'do', text: 'watch it on the review page' }])],
+      [answer('script', `agent: ${SCRIPT_REVIEW}`, [prompt(SCRIPT_REVIEW)]), done],
+    ]) {
+      const { journal } = await lines(reviewThen(...after));
+      outcomes.push(reviewOf(journal, /script-review\.md/)?.outcome);
+    }
+    expect(outcomes).toEqual(['unknown', 'unknown', 'unknown', 'unknown']);
+    // a check that fails halts the run while the review is pending
+    const failed = await lines(reviewThen(), {
+      exec: async (_a, s) => (s.kind === 'run' ? ok({ ok: false, exit: 1, error: 'boom' }) : ok({ kind: s.kind })),
+    });
+    expect(failed.r.outcome).toBe('halted');
+    expect(reviewOf(failed.journal, /script-review\.md/)?.outcome).toBe('unknown');
+    // `--until` reached on a check-only answer: the run finishes with the review pending
+    const until = await lines(
+      [reviewThen()[0], answer('storyboard', VALIDATE, [check(VALIDATE)])], // a check-only answer at the stop stage
+      { until: 'storyboard' },
+    );
+    expect(until.r.outcome).toBe('done');
+    expect(reviewOf(until.journal, /script-review\.md/)?.outcome).toBe('unknown');
+  });
+  it('only review lines carry it, on the line its attempts used, and the runner asks no extra question (AC5)', async () => {
+    const answers = reviewThen(
+      answer('script', 'agent: script.md (revise)', [prompt('src/modules/script/briefs/script.md')]),
+      done,
+    );
+    const lineOf: number[] = [];
+    const { journal, asks } = await lines(answers, {
+      exec: async (_a, s, ctx) => {
+        if (/script-review/.test(s.text)) lineOf.push(ctx.attempts!.line);
+        return ok({ kind: s.kind });
+      },
+    });
+    expect(asks).toBe(answers.length); // one ask per answer, no more
+    const annotated = journal.flatMap((e, i) => (e.review ? [i + 1] : []));
+    expect(annotated).toEqual(lineOf);
+    expect(journal.filter((e) => e.kind !== 'prompt' || !/script-review/.test(e.step)).every((e) => !e.review)).toBe(
+      true,
+    );
+  });
+  it('sameModel is false when the policy gives the reviewer another model than the writer (AC6)', async () => {
+    const apart = { ...a, agents: { ...a.agents, models: { ...a.agents.models, reviewer: 'sonnet' } } };
+    const { journal } = await lines(reviewThen(done), {}, apart);
+    expect(reviewOf(journal, /script-review\.md/)).toEqual({
+      brief: 'script-review.md',
+      outcome: 'passed',
+      sameModel: false,
+    });
+  });
+});
