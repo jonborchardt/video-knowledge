@@ -29,6 +29,10 @@ rules every change keeps are `CLAUDE.md`.
   Remotion downloads Chrome on the first render. The watcher checkout (`../retire-sim/watcher`, or `WATCHER_DIR`) is
   needed by `npm run report`, `record`, `record-sources` and the research verbs, not by the site or the videos.
 - `npx playwright install chromium firefox webkit` once, for `npm run quality` and the browser suite.
+- The runner's agents sign in with `CLAUDE_CODE_OAUTH_TOKEN`: run `claude setup-token` once and set what it prints as a
+  user environment variable named `CLAUDE_CODE_OAUTH_TOKEN` (Windows: System Properties, Environment Variables, User
+  variables; then open a new terminal). An agent runs under `--setting-sources project`, which stays as it is, so
+  your own hooks, plugins and permission rules never load in an agent, and this token is its only login.
 - The unit suite runs four vitest workers (`maxWorkers` in `vitest.config.ts`), not one per processor: measured on this
   16 GB machine on 2026-11-06/07, the default failed two idle validates on rotating timeouts, six passed idle every
   time (about 640 s) but failed beside a render (17 timeouts, 2,306 s, free memory down to 357 MB), and four beside a
@@ -43,8 +47,11 @@ rules every change keeps are `CLAUDE.md`.
 ## 2. Credentials and services
 
 Secrets live in the gitignored `.env` at the repo root (and `.secrets/`), never in the repo, a journal or an event.
-The runner hands each child only its verb's family (`envFor` in `src/orchestration/run/steps.ts`) and strips every
-secret from an agent's environment.
+An agent's and a child's environment is an allow-list: the runner passes the variables named in `ENV_BASE`
+(`src/orchestration/run/agent.ts`: the system, the profile, `PATH`, temp, proxy, locale and this repository's
+non-secret switches) and nothing else, so a new secret added to `.env` reaches no process until someone names it. A
+child also gets its verb's family (`envFor` in `src/orchestration/run/steps.ts`); an agent also gets
+`CLAUDE_CODE_OAUTH_TOKEN` (section 1), its one credential, which no child receives.
 
 | service               | keys in `.env`                                                                                                                                                                                                                                                                     | used by                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -67,6 +74,7 @@ channel verification, `auth`) is in README.md under Publishing.
 | key                                                                                                    | what it decides                                                                                                                                                                                                      |
 | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled.tick`, `enabled.work`                                                                         | whether a scheduled `tick` or `work` does anything at all                                                                                                                                                            |
+| `enabled.recurringTickets`                                                                             | whether a runner's `defect`/`recoverable` halt that recurs (the same kind at the same stage in 3 runs in 7 days) files one orch ticket (`src/orchestration/run/recurring-halt.ts`)                                   |
 | `enabled.production`, `enabled.research`, `enabled.discovery`, `enabled.maintenance`, `enabled.social` | which jobs the work plane may start, and whether a post goes out                                                                                                                                                     |
 | `review.draft`                                                                                         | `person` (default), `shadow` (an agent reviews beside you, decides nothing), `agent`                                                                                                                                 |
 | `agents.models`, `agents.effort`                                                                       | the model alias per role (the CLI reports the model version it used)                                                                                                                                                 |
@@ -108,8 +116,8 @@ agent-written code runs; it holds the mail, YouTube and approval secrets by verb
 `work --job launch` task): report seed, brand, build, links freeze, validate, commit, push, then the tick's probe goes
 live; no agent-written code runs (Astro builds repo code agents cannot edit); it holds no secret beyond git's push
 credential. _Agent work_ (story runs and resumes, topic runs, scans and article passes, discovery, notes passes,
-renders): `claude -p` and the renders of agent-written components execute **as you**; the containment strips secrets
-from their environments and denies the agent's tools `.env` and `.secrets/`, but does not prevent code an agent wrote
+renders): `claude -p` and the renders of agent-written components execute **as you**; the containment passes their
+environments only named, non-secret variables and denies the agent's tools `.env` and `.secrets/`, but does not prevent code an agent wrote
 from reading those files when a render executes it. So no task starts agent work: a `work` task without
 `--job launch`, or any of `enabled.production|research|discovery|maintenance`, turns on unattended execution of
 agent-written code, and until an isolation that has been measured exists you do not. You start each agent run in a

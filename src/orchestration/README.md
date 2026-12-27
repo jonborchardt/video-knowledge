@@ -30,14 +30,18 @@ The modules and their rules: `src/modules/README.md`.
 ## Phase 0: the story runner
 
 `run/runner.ts` is the loop over `boardNext` (`runStory`): it asks the board, runs each step through `steps.ts`
-(`execStep`: a `run` step is a module CLI as a timed child with only its verb's secrets, `envFor`; a `prompt` step
+(`execStep`: a `run` step is a module CLI as a timed child whose environment is an allow-list, `envFor`: the names in `ENV_BASE` of `agent.ts`
+plus its verb's secrets, nothing else; a `prompt` step
 is a budgeted `claude -p` agent under its role's grant, `agent.ts` and `roles.ts`, followed by the brief's validator,
 whose findings go back to the same session for `runs.validationRounds` rounds), journals every attempt
 (`journal.ts`: `run/journal.jsonl`, one line per step attempt; `halt.json`; the lock in `lock.ts` with the child's pid
 and step; a reviewer's line gains `review: { brief, outcome, sameModel? }`, `passed`, `sent-back` or `unknown`, read
 by `run/review-outcome.ts` from the next answer that is not only checks, the ledger or the batch, never a review file:
 the story runner, the topic runner, the discovery record and the article pass, ticket 0714), halts with a kind and an unblock (`RUN_HALT_KINDS` beside the board's `HALT_KINDS`: `budget`, `timeout`,
-`no-progress`, `unexpected-edit`, `forbidden-flag`, `git`, ...), and finishes by validating and committing on
+`no-progress`, `unexpected-edit`, `forbidden-flag`, `git`, ...; with `enabled.recurringTickets` on, a `defect` or
+`recoverable` halt whose kind at its stage has halted 3 distinct runs in 7 days files one `orch ticket add --type bug`
+as a child, `run/recurring-halt.ts`: one live ticket per key, at most 5 filings in 24 hours, the record
+`.automation/recurring-halts.json`, one `ticket` journal line per attempt, the run's result never changed), and finishes by validating and committing on
 `git.commitOn`'s branch (or leaves the tree with `--no-commit`). The tree guard (`guard.ts`) snapshots the tree before
 the first step and after every guard, reverts writes outside the role's files, restores held untracked files and
 canaries, and typechecks a graphics agent's components before a child loads them. `fresh.ts` archives a fixture

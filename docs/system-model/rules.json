@@ -162,8 +162,8 @@
           "where": "docs/OPERATIONS.md section 2"
         },
         {
-          "rule": "The runner hands each child only its verb's secret family and strips every secret from an agent's environment; every role is denied Read(.env) and Read(.secrets/**).",
-          "where": "envFor in steps.ts, DENIED_BASE"
+          "rule": "An agent's and a child's environment is the ENV_BASE allow-list and nothing else; a child also gets its verb's secret family, an agent only CLAUDE_CODE_OAUTH_TOKEN, its one credential; every role is denied Read(.env) and Read(.secrets/**).",
+          "where": "ENV_BASE and agentEnv in agent.ts, envFor in steps.ts, DENIED_BASE"
         },
         {
           "rule": "upload refuses before any byte unless the authenticated channel is the commission's; upload never sends anything but private; a lost upload session stops and asks.",

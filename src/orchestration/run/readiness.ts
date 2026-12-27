@@ -14,14 +14,13 @@ import { ROOT, readJson, writeJsonAtomic } from '../../shared/io';
 import { loadLedger } from '../../modules/publishing';
 import { loadMaintenance } from '../../modules/evidence';
 import { loadSocial } from '../../modules/social';
-import { RUN_DIR, readJournal } from './journal';
+import { RUN_DIR, readJournal, runFolders } from './journal';
 import { filterCorOutbox } from '../../modules/mail';
 import { readInbox } from './inbox';
 import { launches } from './launch';
 import { discoveryRecords } from './discovery-state';
 import { readSchedule } from './schedule';
 import { readShadow } from './release';
-import { runFolders } from './status';
 
 export const READINESS_FILE = 'readiness.json';
 
