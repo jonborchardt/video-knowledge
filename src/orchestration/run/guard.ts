@@ -99,7 +99,15 @@ function canaryFiles(root: string, home: string): string[] {
     const walk = (d: string) => {
       for (const name of readdirSafe(d)) {
         const full = join(d, name);
-        if (statSync(full).isDirectory()) walk(full);
+        // a name listed but gone when stat'ed (Git deleting a transient file under .git) is skipped; other errors throw
+        let st;
+        try {
+          st = statSync(full);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+          throw e;
+        }
+        if (st.isDirectory()) walk(full);
         else if (matchesAny(relative(base, full), [pat])) files.push(full);
       }
     };
