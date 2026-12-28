@@ -289,6 +289,22 @@ file watcher holds the folder on Windows.
 
 ## 11. Publishing and verifying
 
+**The one button** (external effect; the normal way to release). A new video narrates in the Azure voice and is packaged
+as the release build, so there is no draft to accept first. With `npm run dev` running, open the story's review page,
+watch it, preview its Shorts and its web page, type your name and press **Approve and publish**: it approves all of them
+and takes them live. By hand it is `npm run run -- release <topic> <story-id> --release <releaseSha> --by "<name>"`. The private uploads come first (`npm run run -- story` makes them, or
+the page's "By hand" section). In order: the release request, your decision, the launch (section 12), `go-live` once the page is up, `verify`, each
+Short, then the site's last update. The page lists the steps as they finish.
+
+- Keep the dev server running until the page says Released: the release runs under it. If it stops, or a step fails, the
+  page says why; fix it and press **Try again** (or run the command again). It resumes from the ledgers and does nothing
+  twice.
+- It must run on `main`, and takes the repository administrator's push (main's ruleset lets only that role bypass the
+  `build` check).
+- The email reply still works, but the tick and the work plane have to run to finish it. While you release by button,
+  leave the tick alone.
+- The draft step and `npm run video -- final` remain for fixture topics, older Edge drafts and a stale look.
+
 The release loop after `packaged` (inside `npm run run -- story`) uploads every output privately, pushes, verifies,
 writes the release manifest and sends the request; your reply or the review page decides. An `OK` leaves the video
 private: the launch deploys the matter page with the video embedded, the tick's probe confirms the page carries it,

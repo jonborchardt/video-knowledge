@@ -108,8 +108,12 @@ const flow: Step[] = [
     d: ['storyboard.md; graphics.md per bespoke', 'scene, visual-review.md, render check;', 'lock writes release.json'],
   },
   {
-    t: 'Draft video',
-    d: ['video init, music cues; spike: edge voice,', 'Remotion render, mix, QA (fit guard)'],
+    t: 'Video',
+    d: [
+      'video init, music cues; spike: the release',
+      'voice (Azure; a fixture uses edge),',
+      'Remotion render, mix, QA (fit guard)',
+    ],
   },
   {
     t: 'Article',
@@ -124,19 +128,19 @@ const flow: Step[] = [
     you: true,
     t: 'Watch it: the draft email or the review page',
     d: [
-      'the runner uploads the draft privately and',
-      'emails you (review.draft: person or shadow);',
+      'an older Edge draft or a fixture only: the',
+      'runner uploads it privately and emails you;',
       'reply OK or CHANGES:, or decide on the page;',
-      'or an agent, by policy (agent: it accepts or',
-      'sends it back with notes, two rounds, then you)',
+      'or an agent, by policy (review.draft: agent,',
+      'two rounds, then you)',
     ],
   },
   {
     t: 'Voice redo (video final)',
     d: [
       'the same words in the Azure neural voice,',
-      'timeline, render, QA again; the release',
-      'package: real title, no private banner;',
+      'for an older Edge draft or a fixture:',
+      'timeline, render, QA, the release package;',
       'the board also names it (look-stale) for',
       'a build drawn with an older kit or theme',
     ],
@@ -193,12 +197,12 @@ const flow: Step[] = [
   },
   {
     you: true,
-    t: 'Approve the release: the email or the review page',
+    t: 'Approve and publish (the review page button)',
     d: [
-      'the whole publication in one email (every',
-      'private link, the article, the URLs, paid',
-      'links numbered); reply OK, OK at <when>,',
-      'CHANGES:, PAID OK; binds the manifest sha',
+      'one click approves the video, its Shorts and',
+      'its page and runs the steps below to the end',
+      '(npm run run -- release); or reply OK, OK at',
+      '<when>, CHANGES:, PAID OK to the email',
     ],
   },
   {
@@ -211,18 +215,18 @@ const flow: Step[] = [
     ],
   },
   {
-    t: 'Decide (publish decide, the tick)',
+    t: 'Decide (the release command, or the tick)',
     d: [
-      'your reply approves every output; OK leaves',
+      'your click or reply approves every output; OK leaves',
       'the video private (the page goes up first);',
       'OK at <when> hands YouTube the time;',
       'or you: go-live / scheduled by hand',
     ],
   },
   {
-    t: 'Deploy the page (the launch job)',
+    t: 'Deploy the page (the release command)',
     d: [
-      'the work plane, on the decision (or once a',
+      'or the work plane, on the decision (or once a',
       'scheduled video is live): report -- seed,',
       'brand, build, links freeze, validate, commit,',
       'push; resumable; the page embeds the video',
@@ -231,7 +235,7 @@ const flow: Step[] = [
   {
     t: 'Go live, then the Shorts',
     d: [
-      'the tick probes the deploy (links -- live:',
+      'the release command (or the tick) probes the deploy (links -- live:',
       'the page carries the video); confirmed,',
       'go-live under your decision, verify; the',
       'Shorts follow in order, pushed and verified',

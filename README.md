@@ -58,7 +58,8 @@ The repository is run by orch: each job works on its own branch and must pass th
 (today `npm run check` and `npm run build`); it also runs the tests for what it changes and `npm run format:check`.
 `main` is protected on GitHub: the CI check `build` (`.github/workflows/pages.yml`) must pass on an up-to-date branch,
 and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact
-commit already carries a passing `build`; a change reaches `main` through a pull request. A second workflow,
+commit already carries a passing `build`; a code change reaches `main` through a pull request. Only a repository
+administrator bypasses this, which is how a release's own commit lands. A second workflow,
 `.github/workflows/ci.yml` (CI, the job `fast`), runs the quick checks on every pull request, drafts included; `build`
 waits until a pull request is ready for review, and stays the one check `main` requires.
 
@@ -275,8 +276,8 @@ animation), and per-scene `options` (layout choices, never figures). Narration i
 voice, rate and text, with the measured duration and word boundaries in `narration.json`. Providers: `edge`
 (Microsoft neural voices through `pip install edge-tts`, free, draft only: no licence for published media) and
 `azure` (the same neural voices through Azure AI Speech, commercial terms; `AZURE_SPEECH_KEY` and
-`AZURE_SPEECH_REGION` in the gitignored `.env`; this is the release voice: `npm run video -- final` re-narrates an
-accepted draft with it) and `openai` (commercial terms; `OPENAI_API_KEY`, word timestamps from its transcription of
+`AZURE_SPEECH_REGION` in the gitignored `.env`; this is the release voice, which `video init` writes for every new video but a fixture's;
+`npm run video -- final` re-narrates an older `edge` draft with it) and `openai` (commercial terms; `OPENAI_API_KEY`, word timestamps from its transcription of
 the output, cost estimated in the manifest). The timeline tiles the scenes by the measured audio, never by the word-count estimate, resolves
 every cue to the frame its word is spoken on, and reads each cited excerpt from the corpus. The composition is
 Remotion (React components in `src/modules/video/remotion/scenes/`; the closed kind records in `src/modules/video/kinds.ts`, with
@@ -450,6 +451,12 @@ choices (tags, a better title, a hand-made thumbnail). `npm run publish -- <verb
 the `metadata` block may be hand-edited. Builds are named by the mp4 sha the QA checked, metadata by the sha of the
 composed title, description, tags and thumbnail sha, so a thumbnail swap is an `updated` event, never a re-render.
 
+**The one button.** A finished video narrates in the release voice and is packaged as the release build, so releasing it
+is one act: open its review page, type your name and press **Approve and publish**. It approves the video, its Shorts and
+its web page, and takes all of them live in order (`npm run run -- release <topic> <story-id> --release <releaseSha> --by "<name>"` is the same
+thing by hand). Keep the dev server running until the page says Released; **Try again** resumes a release that stopped.
+The steps below are the parts it runs, and what the page's "By hand" section offers.
+
 **The review page.** On the dev server, `/<topic>/review/<slug>` (or `/<topic>/review/<slug>/shorts/<short>` for a
 Short; the board's "Watch and review" link) plays the packaged build streamed from disk (it is never copied into the
 site or git), lists every failed QA check, validation issue, review finding and pacing warning with a link to its moment,
@@ -463,7 +470,7 @@ asks again. No automated run approves or goes live.
 
 The flow, as the board's next step walks it (every step is one `npm run publish -- <verb> <topic> <story-id>`):
 
-1. Draft packaged: `upload` sends `video/review/<slug>-review-private.mp4` to YouTube **privately** with the title-card
+1. Draft packaged (a fixture, or a video narrated with `edge` before the release voice became the default): `upload` sends `video/review/<slug>-review-private.mp4` to YouTube **privately** with the title-card
    thumbnail and the captions, and records `uploaded`.
 2. Watch it with `checklist.md`; `npm run video -- final --approved-by "<name>"` accepts the draft (recorded as
    `approved` for the draft build) and packages the release build.
