@@ -158,7 +158,8 @@ export async function decide(topic: string, storyId: string, a: DecideArgs, d: D
     }
     return recordDecided(topic, storyId, { ...a, root, now, main });
   }
-  // 2. one approved per output of the manifest, the checklist asserted by the reply
+  // 2. one approved per output of the manifest, the checklist ticked on the page or asserted by the reply
+  const checklist = a.via.channel === 'review-page' ? 'ticked-on-review-page' : 'asserted-by-email';
   for (const id of manifest.sequence) {
     const o = openOutput(topic, storyId, { root, output: id });
     const list = readJson<{ checklist?: string[] }>(join(videoDirOf(o), 'review', 'review.json'))?.checklist ?? [];
@@ -166,7 +167,7 @@ export async function decide(topic: string, storyId: string, a: DecideArgs, d: D
       ...base,
       output: id,
       checked: list.length,
-      via: { ...via, checklist: 'asserted-by-email' },
+      via: { ...via, checklist },
     });
   }
   // 3. the main output's metadata, when behind (a paid link just changed the description)
