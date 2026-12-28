@@ -19,7 +19,7 @@ vi.mock('node:fs', async (orig) => {
     if (String(p).endsWith(DENIED)) throw Object.assign(new Error(`EACCES: ${p}`), { code: 'EACCES' });
     return (fs.statSync as (...a: unknown[]) => unknown)(p, ...rest);
   }) as typeof fs.statSync;
-  return { ...fs, default: { ...fs, readdirSync, statSync }, readdirSync, statSync };
+  return { ...fs, readdirSync, statSync };
 });
 
 const { snapshot } = await import('../../src/orchestration/run/guard');
@@ -29,7 +29,6 @@ const home = mkdtempSync(join(tmpdir(), 'vk-home-'));
 mkdirSync(join(root, '.git', 'objects'), { recursive: true });
 writeFileSync(join(root, '.env.local'), 'A=1\n');
 afterAll(() => {
-  flags.denied = false;
   rmSync(root, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
 });
