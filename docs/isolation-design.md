@@ -1,9 +1,10 @@
 # Isolation design for unattended research and video production
 
 Ticket 0720. Status: a proposal for Jon to accept (acceptance item a1). It builds nothing, files no ticket and
-changes no flag. Once it is accepted, the tickets in [Implementation tickets](#9-implementation-tickets) are filed,
+changes no flag. Once it is accepted, the tickets in [Implementation tickets](#10-implementation-tickets) are filed,
 each on its own; until they are merged, verified by a person and enabled, every agent run stays a person's act in a
-session (`docs/OPERATIONS.md` §4).
+session (`docs/OPERATIONS.md` §4). The file is force-added: `.gitignore:10` ignores `/docs/*` except named files, so
+`npm run format:check` does not read it until a person adds `!/docs/isolation-design.md` there.
 
 The question it answers: which isolation model lets research agents and renders of agent-written code run unattended
 without the host's files or credentials. The ticket's "done when ... verified" cannot be met by a document: this
@@ -13,16 +14,20 @@ person at the machine.
 All citations are `path:line` at the head of the branch that adds this file (base `origin/main` at `428e340`).
 Paths starting `orch:` are in `E:\github2\orch` (read only), `D/` being its `docs/decisions/`.
 
+Terms: D1 to D4 are the owner's decisions (§1); R1 to R20 the ticket's requirements; P1 to P6 and N1 to N8 the pass
+rules and no-go events of §7.1; a bare number ("ticket 12") is an entry of §10, a four-digit one ("ticket 0716") an
+orch ticket already merged.
+
 ## 1. Decisions applied
 
 The owner's four decisions (2026-12-26 and 2026-12-27) are settled; this design applies them and reopens none.
 
-| Decision         | As decided                                                                                                                                      | Where this design applies it                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Research web     | Unattended research agents get no network tool; a host verb fetches pages and hands them over as documents. Attended runs keep live web.        | §4 (LLM agents), §5.3, tickets 5 to 7                                                                                               |
-| Checkout         | Unattended runs use the working checkout `F:/github/video-knowledge`; no second clone; a separate environment comes with the mechanism.         | §4: the sandbox receives a per-job export of one commit (§5), never a clone; the working checkout stays the one checkout. Ticket 12 |
-| Login            | An agent gets `CLAUDE_CODE_OAUTH_TOKEN` by name from the runner's environment and nothing else from the person's settings (tickets 0718, 0729). | §4: no LLM runs inside the sandbox, so the sandbox holds no login at all; the host's agents keep today's token rule                 |
-| Component review | `component-review.md` becomes a required board step once the mechanism exists, so an unattended run never renders a component nobody reviewed.  | §4, §5.2, ticket 4                                                                                                                  |
+| Decision             | As decided                                                                                                                                      | Where this design applies it                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| D1. Research web     | Unattended research agents get no network tool; a host verb fetches pages and hands them over as documents. Attended runs keep live web.        | §4 (LLM agents), §5.3, tickets 5 to 7                                                                                               |
+| D2. Checkout         | Unattended runs use the working checkout `F:/github/video-knowledge`; no second clone; a separate environment comes with the mechanism.         | §4: the sandbox receives a per-job export of one commit (§5), never a clone; the working checkout stays the one checkout. Ticket 12 |
+| D3. Login            | An agent gets `CLAUDE_CODE_OAUTH_TOKEN` by name from the runner's environment and nothing else from the person's settings (tickets 0718, 0729). | §4: no LLM runs inside the sandbox, so the sandbox holds no login at all; the host's agents keep today's token rule                 |
+| D4. Component review | `component-review.md` becomes a required board step once the mechanism exists, so an unattended run never renders a component nobody reviewed.  | §4, §5.2, ticket 4                                                                                                                  |
 
 ## 2. Trust boundaries (box 1)
 
@@ -30,19 +35,26 @@ The owner's four decisions (2026-12-26 and 2026-12-27) are settled; this design 
 
 Every path below runs as the person's Windows account, on the working checkout.
 
-| Path                                                                                       | What runs                                                                                                             | Reads                                                                                                                                                                                                   | Writes                                                                                                                                                                 | Network                                                                                             | Environment                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude -p`, content roles (writer, reviewer, draftReview, notes)                          | Claude Code under `--permission-mode dontAsk`, `--setting-sources project` (`src/orchestration/run/agent.ts:166-193`) | `Read(./**)` only (`agent.ts:184`), minus `.env`, `.env.*`, `.secrets/**`, run folders, `.automation/**`, `.git/**` (`src/orchestration/run/roles.ts:142-148`). A rule Claude Code enforces, not the OS | Exact `Edit(...)` paths per role (`roles.ts:42-71`, `:119-120`); the machinery denied (`roles.ts:149-170`, `:207-209`); the tree guard reverts the rest after the step | None (`roles.ts:40`: `web: false`)                                                                  | `ENV_BASE` names only plus `CLAUDE_CODE_OAUTH_TOKEN` (`agent.ts:74-139`, `:197-206`, `:304-305`)                                                                        |
-| `claude -p`, research and discovery roles (extraction, collect, discovery, proposalReview) | As above                                                                                                              | As above                                                                                                                                                                                                | Their batch files, lists, documents and proposals (`roles.ts:90-118`)                                                                                                  | `WebSearch` and `WebFetch`, any destination (`roles.ts:94`, `:106`, `:114`, `:118`; `agent.ts:185`) | As above. collect also has a shell of two verbs (`roles.ts:105`), whose children get the same environment                                                               |
-| `claude -p`, graphics (`graphics.md`, `video-fix.md`)                                      | As above, plus the shell `npm run video -- frames` and `-- check` (`roles.ts:86`)                                     | As above for its tools; its shell's children read anything the user can                                                                                                                                 | Scene components, its bespoke registry, the story's render files (`roles.ts:72-88`); its shell's children write anything the user can                                  | None for its tools (`roles.ts:87`); its shell's children have the whole network                     | As above; `VK_NO_DOTENV=1` so a child does not load `.env` (`agent.ts:202`), but the file is on disk                                                                    |
-| Renders and every `npm run video` verb (as a runner step or as the graphics agent's shell) | node and tsx, webpack (`bundle`), headless Chrome (`src/modules/video/render.ts:205-206`), ffmpeg                     | Everything the user can read, including `.env`, `.secrets/`, `~/.ssh`, other repositories and `K:\COR`                                                                                                  | Everything the user can write; the guard reverts only what Git sees (§2.2, finding 6)                                                                                  | Unrestricted, node and Chrome alike; every service on localhost                                     | A runner step: `ENV_BASE` plus the verb's family (`src/orchestration/run/steps.ts:107-121`); `video` has no family, so no secret variable. The files are still readable |
-| The runner, the tick and the dev server (`npm run run`, `npm run dev`)                     | node and tsx with `.env` loaded (`src/orchestration/run/cli.ts:103`)                                                  | Everything                                                                                                                                                                                              | Everything                                                                                                                                                             | Unrestricted                                                                                        | The whole process environment, every secret family included                                                                                                             |
-| `npm run evidence -- search`                                                               | Repo code; the query is the agent's                                                                                   | Nothing beyond the repo                                                                                                                                                                                 | Nothing (stdout)                                                                                                                                                       | `https://www.youtube.com/results` only (`src/modules/evidence/search.ts:79-80`)                     | The collect agent's (`ENV_BASE`)                                                                                                                                        |
-| `npm run evidence -- fetch-doc`                                                            | Repo code; the URL is the agent's; `pdftotext` on the downloaded bytes (`src/modules/evidence/fetch-doc.ts:54-66`)    | The downloaded bytes                                                                                                                                                                                    | `topics/<topic>/sources/<file>.txt` only (`fetch-doc.ts:15-22`, `:91-94`)                                                                                              | Any https URL and wherever it redirects (`fetch-doc.ts:79-83`)                                      | The collect agent's (`ENV_BASE`)                                                                                                                                        |
+| Path                                                                                                                                                                                   | What runs                                                                                                                                                                                                                            | Reads                                                                                                                                                                                                   | Writes                                                                                                                                                                 | Network                                                                                             | Environment                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude -p`, content roles (writer, reviewer, draftReview, notes)                                                                                                                      | Claude Code under `--permission-mode dontAsk`, `--setting-sources project` (`src/orchestration/run/agent.ts:166-193`)                                                                                                                | `Read(./**)` only (`agent.ts:184`), minus `.env`, `.env.*`, `.secrets/**`, run folders, `.automation/**`, `.git/**` (`src/orchestration/run/roles.ts:142-148`). A rule Claude Code enforces, not the OS | Exact `Edit(...)` paths per role (`roles.ts:42-71`, `:119-120`); the machinery denied (`roles.ts:149-170`, `:207-209`); the tree guard reverts the rest after the step | None (`roles.ts:40`: `web: false`)                                                                  | `ENV_BASE` names only plus `CLAUDE_CODE_OAUTH_TOKEN` (`agent.ts:74-139`, `:197-206`, `:304-305`)                                                                        |
+| `claude -p`, research and discovery roles (extraction, collect, discovery, proposalReview)                                                                                             | As above                                                                                                                                                                                                                             | As above                                                                                                                                                                                                | Their batch files, lists, documents and proposals (`roles.ts:90-118`)                                                                                                  | `WebSearch` and `WebFetch`, any destination (`roles.ts:94`, `:106`, `:114`, `:118`; `agent.ts:185`) | As above. collect also has a shell of two verbs (`roles.ts:105`), whose children get the same environment                                                               |
+| `claude -p`, graphics (`graphics.md`, `video-fix.md`)                                                                                                                                  | As above, plus the shell `npm run video -- frames` and `-- check` (`roles.ts:86`)                                                                                                                                                    | As above for its tools; its shell's children read anything the user can                                                                                                                                 | Scene components, its bespoke registry, the story's render files (`roles.ts:72-88`); its shell's children write anything the user can                                  | None for its tools (`roles.ts:87`); its shell's children have the whole network                     | As above; `VK_NO_DOTENV=1` so a child does not load `.env` (`agent.ts:202`), but the file is on disk                                                                    |
+| Renders and every `npm run video` verb (as a runner step or as the graphics agent's shell)                                                                                             | node and tsx, webpack (`bundle`), headless Chrome (`src/modules/video/render.ts:205-206`), ffmpeg                                                                                                                                    | Everything the user can read, including `.env`, `.secrets/`, `~/.ssh`, other repositories and `K:\COR`                                                                                                  | Everything the user can write; the guard reverts only what Git sees (§2.2, finding 6)                                                                                  | Unrestricted, node and Chrome alike; every service on localhost                                     | A runner step: `ENV_BASE` plus the verb's family (`src/orchestration/run/steps.ts:107-121`); `video` has no family, so no secret variable. The files are still readable |
+| The runner, the tick and the dev server (`npm run run`, `npm run dev`)                                                                                                                 | node and tsx with `.env` loaded (`src/orchestration/run/cli.ts:103`)                                                                                                                                                                 | Everything                                                                                                                                                                                              | Everything                                                                                                                                                             | Unrestricted                                                                                        | The whole process environment, every secret family included                                                                                                             |
+| `npm run validate` at a run's finish and in the launch job (story `runner.ts:254`, `:377`; topic `topic-runner.ts:174`; scan `maintain.ts:342`; launch `work.ts:227`, `launch.ts:315`) | `npm run validate` through `npmValidate` (`runner.ts:886-894`): typecheck, lint, format, build, then `npm run test` (`package.json:22`), the `unit` project over `tests/**` and `src/modules/**/tests/**` (`vitest.config.ts:11-13`) | Everything the user can read, as the person                                                                                                                                                             | Everything the user can write                                                                                                                                          | Unrestricted                                                                                        | `envFor('validate')`: `ENV_BASE`, no secret variable; `.env`, `.secrets/` and `~/.ssh` are still readable on disk                                                       |
+| `npm run evidence -- search`                                                                                                                                                           | Repo code; the query is the agent's                                                                                                                                                                                                  | Nothing beyond the repo                                                                                                                                                                                 | Nothing (stdout)                                                                                                                                                       | `https://www.youtube.com/results` only (`src/modules/evidence/search.ts:79-80`)                     | The collect agent's (`ENV_BASE`)                                                                                                                                        |
+| `npm run evidence -- fetch-doc`                                                                                                                                                        | Repo code; the URL is the agent's; `pdftotext` on the downloaded bytes (`src/modules/evidence/fetch-doc.ts:54-66`)                                                                                                                   | The downloaded bytes                                                                                                                                                                                    | `topics/<topic>/sources/<file>.txt` only (`fetch-doc.ts:15-22`, `:91-94`)                                                                                              | Any https URL and wherever it redirects (`fetch-doc.ts:79-83`)                                      | The collect agent's (`ENV_BASE`)                                                                                                                                        |
 
 The table's lesson: the LLM agents are bounded by rules the Claude Code process enforces on its own tools; the code
-paths (renders, the graphics agent's shell, the parsers, and now also the runner itself, finding 4 below) are bounded
-by nothing but the user's own rights.
+paths (renders, the graphics agent's shell, the parsers, the host's `validate`, and now also the runner itself,
+finding 4 below) are bounded by nothing but the user's own rights. `validate` is a host path for agent code because
+its test step evaluates it: `src/modules/video/tests/video.test.ts` imports `BESPOKE` (`:31`) and `COMPONENTS`
+(`:36`), so every scene component and registry an agent wrote runs as a module, as the person, with the network open;
+and the tests that import `production` (`tests/production.test.ts`, `tests/automation/runner.test.ts` and others)
+reach the registries through the chain of finding 4. The site build is not such a path at head: the one site
+component that imports the orchestration, `src/components/NextStep.astro:5`, is used only by `src/admin/` pages,
+which a build never emits.
 
 ### 2.2 The eleven findings, checked against the code
 
@@ -106,9 +118,10 @@ Each finding of the ticket's "Where the boundary is today", by its name.
    reason naming the hook (`.claude/hooks/agent-guard.mjs:19-26`), and the denial lands in the attempt record
    (`steps.ts:420`). Still: it is inert without `VK_AGENT=1` (`agent-guard.mjs:9`; the runner always sets it,
    `agent.ts:201`); it is loaded from the working copy (`.claude/settings.json:6`, under `--setting-sources project`,
-   `agent.ts:181-182`) and started as `node` by name; and if the hook process itself cannot start, Claude Code treats
-   the failure as a non-blocking error and the call goes through. The Edit and Bash rules on the command line still
-   apply in that case.
+   `agent.ts:181-182`) and started as `node` by name; and what Claude Code does when the hook process itself cannot start (a
+   missing `node`, a crash before the first byte) is not measured here: it is believed, from Claude Code's
+   documentation of non-blocking hook errors, to let the call through, and the hostile fixtures (§7.2) measure it by
+   starting a run with the hook's `node` unresolvable. The Edit and Bash rules on the command line apply either way.
 8. **The research verbs fetch what an agent names.** Confirmed. `fetchDocProblem` refuses a non-https URL, a file
    name with a path or without `.txt`, and a missing topic (`fetch-doc.ts:15-22`); nothing else. It does not refuse
    localhost, private or link-local addresses, and `fetch` follows redirects by default (`fetch-doc.ts:79-82`, no
@@ -155,17 +168,17 @@ The graphics agent is the one role that straddles both today, through its shell.
 The candidates are judged as the box for code an agent wrote, with the LLM agents restricted on the host (§4). R1 and
 R2 depend mostly on the design around the box; the table says what the mechanism itself gives.
 
-| Requirement                                 | A. Second Windows user                                                                                                                                                        | B. Container (Docker Desktop on WSL2)                                                                | C. Windows Sandbox or a Hyper-V VM                                                                        | D. Restricted token (low integrity, or an AppContainer)                                                                                                                                  |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1 verdict outside                          | Met: the host checks files the account returned, with the host's code                                                                                                         | Met, the same way                                                                                    | Met, the same way                                                                                         | Met, the same way                                                                                                                                                                        |
-| R2 files in, files out, by hash             | Met: exchange folders under NTFS ACLs, host-recorded digests                                                                                                                  | Met: a read-only input mount and a write-only output mount                                           | Met: mapped folders (Sandbox `ReadOnly` per folder) or a shared folder                                    | Partly: the same file system, so "in" and "out" are conventions; low integrity blocks writes up, not reads                                                                               |
-| R3 nothing persistent shared writable       | Met for the host (the account cannot write the repo, `.git/`, `node_modules/`, the user's home); the account's own profile persists between jobs, so it is wiped per job      | Met: the container's file system is discarded                                                        | Met: Sandbox is discarded at close; a VM is restored from a checkpoint                                    | Partly: low integrity cannot write medium-integrity files, but can write `LocalLow` and `%TEMP%\Low`; an AppContainer meets it                                                           |
-| R4 reading and network per role, default no | Reading met by ACLs (the user's profile is closed by default; other drives need a deny entry). Network: a firewall rule blocking the account's outbound, loopback unproven    | Met fully: `--network none` has no route at all, the host's loopback included; reads only the mounts | Met fully: Sandbox `<Networking>Disable</Networking>`, a VM with no switch; reads only the mapped folders | Not met by low integrity: it reads everything the user can and has the network. An AppContainer meets it but needs native code to start (orch rejected a Job Object for the same reason) |
-| R5 environment as an allow-list             | Met: the account's own environment, and the entry script passes named variables only                                                                                          | Met: a container gets only `--env` names                                                             | Met: a fresh environment                                                                                  | Partly: same user, so the same profile paths                                                                                                                                             |
-| R6 rules where the job cannot write         | Met: the scheduled task, ACLs and firewall rule are admin-owned; the entry script lives where the account cannot write                                                        | Met: `docker run` arguments come from the host                                                       | Met: the `.wsb` file or the VM's settings are host files                                                  | Met for the launch arguments; the files the process can read include the rules                                                                                                           |
-| R7 a guard that fails is seen               | Met if the preflight checks the task, the rule and the ACLs exist and refuses to start otherwise                                                                              | Met: a missing daemon or image is an exit code                                                       | Partly: Sandbox is a windowed app; a failed start is seen only as no output                               | Partly: a launch that silently ran at medium integrity looks the same                                                                                                                    |
-| R8 executables by absolute path             | Met: the task's action and the entry's spawns are absolute; the account's working folder holds no executable the host runs                                                    | Met: inside is Linux; the host spawns `docker.exe` by absolute path                                  | Met                                                                                                       | Met only if the host resolves first; the process runs in the same folders                                                                                                                |
-| R9 a person's acts unreachable              | Met for files and credentials (no `.env`, `.secrets/`, Git credential or `gh` login readable). The dev server on loopback stays reachable unless the firewall blocks loopback | Met by construction                                                                                  | Met by construction                                                                                       | Not met: low integrity reads `.secrets/` and can run the CLIs                                                                                                                            |
+| Requirement                                 | A. Second Windows user                                                                                                                                                                                                            | B. Container (Docker Desktop on WSL2)                                                                | C. Windows Sandbox or a Hyper-V VM                                                                        | D. Restricted token (low integrity, or an AppContainer)                                                                                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1 verdict outside                          | Met: the host checks files the account returned, with the host's code                                                                                                                                                             | Met, the same way                                                                                    | Met, the same way                                                                                         | Met, the same way                                                                                                                                                                        |
+| R2 files in, files out, by hash             | Met: exchange folders under NTFS ACLs, host-recorded digests                                                                                                                                                                      | Met: a read-only input mount and a write-only output mount                                           | Met: mapped folders (Sandbox `ReadOnly` per folder) or a shared folder                                    | Partly: the same file system, so "in" and "out" are conventions; low integrity blocks writes up, not reads                                                                               |
+| R3 nothing persistent shared writable       | Met for the host (the account cannot write the repo, `.git/`, `node_modules/`, the user's home); the account's profile, `%TEMP%` and any folder it can create persist between jobs unless reset (ticket 10) and denied (ticket 9) | Met: the container's file system is discarded                                                        | Met: Sandbox is discarded at close; a VM is restored from a checkpoint                                    | Partly: low integrity cannot write medium-integrity files, but can write `LocalLow` and `%TEMP%\Low`; an AppContainer meets it                                                           |
+| R4 reading and network per role, default no | Reading met by ACLs (the user's profile is closed by default; other drives need a deny entry). Network: a firewall rule blocking the account's outbound; it is not assumed to block loopback or DNS                               | Met fully: `--network none` has no route at all, the host's loopback included; reads only the mounts | Met fully: Sandbox `<Networking>Disable</Networking>`, a VM with no switch; reads only the mapped folders | Not met by low integrity: it reads everything the user can and has the network. An AppContainer meets it but needs native code to start (orch rejected a Job Object for the same reason) |
+| R5 environment as an allow-list             | Met: the account's own environment, and the entry script passes named variables only                                                                                                                                              | Met: a container gets only `--env` names                                                             | Met: a fresh environment                                                                                  | Partly: same user, so the same profile paths                                                                                                                                             |
+| R6 rules where the job cannot write         | Met: the scheduled task, ACLs and firewall rule are admin-owned; the entry script lives where the account cannot write                                                                                                            | Met: `docker run` arguments come from the host                                                       | Met: the `.wsb` file or the VM's settings are host files                                                  | Met for the launch arguments; the files the process can read include the rules                                                                                                           |
+| R7 a guard that fails is seen               | Met if the preflight checks the task, the rule and the ACLs exist and refuses to start otherwise                                                                                                                                  | Met: a missing daemon or image is an exit code                                                       | Partly: Sandbox is a windowed app; a failed start is seen only as no output                               | Partly: a launch that silently ran at medium integrity looks the same                                                                                                                    |
+| R8 executables by absolute path             | Met: the task's action and the entry's spawns are absolute; the account's working folder holds no executable the host runs                                                                                                        | Met: inside is Linux; the host spawns `docker.exe` by absolute path                                  | Met                                                                                                       | Met only if the host resolves first; the process runs in the same folders                                                                                                                |
+| R9 a person's acts unreachable              | Met for files and credentials (no `.env`, `.secrets/`, Git credential or `gh` login readable). Loopback services (the dev server's review actions, orch's dashboard) stay reachable, so R9 holds only with ticket 17              | Met by construction                                                                                  | Met by construction                                                                                       | Not met: low integrity reads `.secrets/` and can run the CLIs                                                                                                                            |
 
 ### 3.3 The written answers
 
@@ -176,10 +189,14 @@ R2 depend mostly on the design around the box; the table says what the mechanism
   is closed to other users by default; `K:\COR` is already restricted to the person, SYSTEM and Administrators
   (`docs/OPERATIONS.md` §16). A secondary NTFS drive's root usually grants Authenticated Users modify, so the drives
   holding repositories (`F:\`, `E:\`) need an explicit deny entry for the account. Writes: its profile, its work
-  folder, its output folder.
+  folder, its output folder. By default it could also create folders in a drive root (`C:\` grants Authenticated
+  Users that right) and in any writable parent of its work folder, where node's upward package lookup would find a
+  planted `node_modules` in a later job, or in a host process under `C:`; ticket 9 denies both.
 - _Network._ A Windows Defender Firewall outbound block rule scoped to the account (`New-NetFirewallRule -Direction
-Outbound -Action Block -LocalUser <the account's SID>`). Whether that rule also stops loopback (the dev server, orch's
-  dashboard) is not known from reading and is the first measurement (§7.1, no-go N3).
+Outbound -Action Block -LocalUser <the account's SID>`). Windows Firewall is generally reported not to filter loopback
+  traffic for ordinary (non-AppContainer) processes, and name lookups are made by the DNS Client service, not by the
+  account; so this design does not assume the rule blocks either. N3 measures both (§7.1), and R9 is met on loopback
+  by ticket 17, not by the rule.
 - _File crossing._ The host writes `C:\vk-sandbox\in\<job>\` (read-only to the account), the account writes
   `C:\vk-sandbox\out\<job>\` (read-only to the host's import), §5.
 - _Kill and death proof (R11)._ A standard user cannot end another user's process, so the kill is a second
@@ -263,31 +280,39 @@ Reasons:
 - Its kill is provable: the account runs nothing but the sandbox, so "every process of `vk-render`" is the tree, and
   an elevated reap task ends it and lists what is left (R11).
 - It gives the agent code no secret, no login and no file of the person's, which is R9 by construction except for
-  loopback: the dev server's review actions stay reachable on loopback until N3 is measured (§7.1). If the firewall
-  stops loopback, nothing more is needed; if not, the fallback below makes the choice again.
+  loopback (below).
 
-Its weak point is named, not hidden: the network block is a firewall rule scoped to a user, and whether it stops
-loopback is unproven. The first verification run measures it (no-go N3). If it fails and cannot be fixed by a rule,
-the fallback is B (a container, `--network none`), which is a decision to bring back to Jon with the measurement, not
-one this design takes in advance.
+Its weak point is named, not hidden: the network block is a firewall rule scoped to a user, and it is assumed not to
+stop loopback. On loopback two services act for a person: the dev server's review actions (`approve`, `accept-draft`,
+`upload`, `go-live`, `src/admin/review-action.ts:17`), which take the person's name from a form field (`:52`) and
+check only the `Origin` header (`:15`, `:41`), and orch's dashboard on port 4777 (`orch:src/core/paths.ts:20`). A
+process that is not a browser sets any `Origin` and can read any token a page embeds, so no page secret protects
+them. The remedy this design takes holds against such a client: a sandbox job does not start while anything listens
+on port 4321 or 4777 (ticket 17). If N3 shows another loopback service that acts for a person, or Jon will not stop
+the dev server and orch's dashboard during renders, the fallback is B (a container, `--network none`, with no route to the host's loopback), a decision to bring
+back to Jon with the measurement, not one this design takes in advance.
 
 How the two halves fit together:
 
 - **LLM agents** run on the host as today, as the person's account (they need Anthropic's API, and the token by name,
-  decision 3). They have no shell, except collect's and the other research roles' fixed `evidence` verbs, which are
-  repo code (ticket 5). Unattended, no role has `WebSearch` or `WebFetch` (decision 1); a role that needs a page asks
-  the host verb `evidence -- fetch-doc`, which refuses destinations (ticket 6). They read the working copy only
+  D3). They have no shell, except collect's and the other research roles' fixed `evidence` verbs, which are
+  repo code (ticket 5). Unattended, no role has `WebSearch` or `WebFetch` (D1); collect and extraction fetch a
+  page through the host verb `evidence -- fetch-doc`, which refuses destinations (ticket 6); discovery and proposal
+  review get search results only (§5.3). They read the working copy only
   (`agent.ts:184`), with no MCP server but the ones the runner names (ticket 8). Their rules come from the runner's
   own code, loaded at its start (`roles.ts`), and from `.claude/settings.json`, which every role is denied editing
   (`roles.ts:159`) and the guard restores (`guard.ts:20`).
-- **Code an agent wrote** never runs on the host. The bespoke registries become data, so the runner, the tick and the
-  dev server no longer import agent files (ticket 1); `video` verbs that do not render stop importing the renderer
-  (ticket 2); everything that does render (`frames`, `render`, `spike`, the render half of `final`) runs as
-  `vk-render`, on an export, with no network (tickets 9 to 11). `pdftotext` runs there too (ticket 7).
+- **Code an agent wrote** runs on the host today in the paths of §2.1 and §2.2 finding 4; once tickets 1, 2, 10, 11
+  and 20 are merged it runs nowhere else but the sandbox. The bespoke registries become data, so the runner, the tick
+  and the dev server no longer import agent files (ticket 1); `video` verbs that do not render stop importing the
+  renderer (ticket 2); everything that does render (`frames`, `render`, `spike`, the render half of `final`) runs as
+  `vk-render`, on an export, with no network (tickets 9 to 11); the tests that evaluate scene components leave the
+  host's `npm test`, so the host's `validate` loads none (ticket 20). `pdftotext` runs in the sandbox too (ticket 7).
+  No-go N5 detects a regression: the hostile component calls the listener from its module top level.
 - **The graphics agent** loses its shell (ticket 3); the loop is §5.2.
-- **Component review** is a required board step (decision 4, §5.2, ticket 4). It is a layer and never the boundary:
+- **Component review** is a required board step (D4, §5.2, ticket 4). It is a layer and never the boundary:
   an opinion is not evidence, and the sandbox is built on the assumption that the reviewer was fooled.
-- **The working checkout** stays the one checkout (decision 2). The sandbox works on a per-job export of the commit
+- **The working checkout** stays the one checkout (D2). The sandbox works on a per-job export of the commit
   the run started on plus the declared inputs, never on the checkout and never on a clone, which is how R3, R6 and R14
   hold beside a person's edits and orch's merges (§5, ticket 12).
 
@@ -311,10 +336,13 @@ validators, QA and ffmpeg run on the host over files the sandbox returned; their
    including Remotion's Chrome headless shell, and replaced only when the lock changes.
 3. **Run.** The runner starts the `vk-render job` task. Its fixed action (an absolute `node.exe` and an entry script in
    a folder the account cannot write) copies the export into `C:\vk-sandbox\work\<job>\`, runs the verb there with an
-   environment of named variables only (no proxy variables, no token), and writes the declared outputs to
+   environment of named variables only (no proxy variables, no token; `TEMP`, `TMP` and Remotion's browser profile
+   pointed inside `work\<job>\`), and writes the declared outputs to
    `C:\vk-sandbox\out\<job>\`. The runner waits with the step's existing timeout (`automation.json:35-36`).
 4. **End.** On exit, timeout or a stop, the runner starts `vk-render reap` and reads its listing: no process of the
-   account may remain (no-go N6 otherwise).
+   account may remain (no-go N6 otherwise). The reap task, elevated, then empties the account's profile temp and cache
+   folders (`AppData\Local\Temp` and the others ticket 10 names), so the next job starts from nothing the last one
+   left.
 5. **Import.** The runner reads only the paths the step declares (chunk files `<scene>-<key>.mp4`, frame PNGs), each a
    regular file (`lstat`: no symlink, no junction, one link), each name matched exactly, each checked by its magic
    bytes (`ftyp` for mp4, the PNG signature), each hashed with SHA-256 and the digests journaled before the file is
@@ -323,9 +351,9 @@ validators, QA and ffmpeg run on the host over files the sandbox returned; their
    cache key, not for binding untrusted bytes (R2).
 6. **Verdict.** Everything that decides is run by the host, from the host's code, over the imported files: QA's
    runtime and frame checks, `video -- check`, the validators, the board. The frame-fit guard inside the render
-   (`SceneView` in `Video.tsx`) stays as a quality check whose failure is believed and whose pass is not evidence of
-   anything (R1): a component that defeats it produces an ugly video, which the visual reviewer and the person see
-   before any release.
+   (`SceneView` in `Video.tsx`) stays as a quality check: when it fails, the render is refused; when it passes, that
+   proves nothing (R1), since the code it checks could switch it off. A component that defeats it produces an ugly
+   video, which the visual reviewer and the person see before any release.
 7. **Clean.** The runner deletes `in\<job>`, `work\<job>` and `out\<job>` (§6, R19).
 
 A resume reads the journal and the story folder, never the exchange folders (R2): a job without an import line is
@@ -340,16 +368,29 @@ round. `video -- check` (host, no longer loading components, ticket 2) is the va
 
 ### 5.3 Research documents
 
-collect, extraction, discovery and proposalReview, unattended, get pages through `evidence -- fetch-doc` and YouTube
-results through `evidence -- search`, both host verbs the role's shell may run (the hook still admits one plain
-command, `agent-guard.mjs:51-64`). `fetch-doc` resolves and checks the address it connects to on every hop (redirects
+Unattended, each research role gets its documents this way (the hook still admits one plain command,
+`agent-guard.mjs:51-64`):
+
+- **collect and extraction** run `evidence -- search` and `evidence -- fetch-doc`, with the shell rule naming the
+  run's own topic (`Bash(npm run evidence -- fetch-doc <topic> *)`), so the documents land in
+  `topics/<topic>/sources/`, the folder `fetch-doc` requires (`fetch-doc.ts:20`). collect's grant already holds
+  `sources/*.txt` (`roles.ts:102`); extraction's holds only its batch files (`roles.ts:93`), so ticket 5 adds
+  `topics/<topic>/sources/*.txt` to it as new files only (the mechanism discovery uses, `roles.ts:112`). Without it
+  the guard would revert every document extraction fetched.
+- **discovery and proposalReview** have no topic folder (a proposal never writes under `topics/`) and get
+  `evidence -- search` only, whose results come back on stdout and write nothing (`search.ts:78-80`). They fetch no
+  page unattended. Discovery proposes from YouTube results; proposal review reports a named source or study it could
+  not open as unchecked, and the person who approves or rejects the proposal sees that.
+
+`fetch-doc` today writes with `writeFileSync` and no existence check (`fetch-doc.ts:91-94`), so it would overwrite a
+cited source; ticket 6 makes it refuse an existing file. It also resolves and checks the address it connects to on every hop (redirects
 followed by hand, a small maximum), refuses loopback, private, link-local, unique-local and metadata addresses, stops
 reading at the size cap instead of after it, accepts PDF, HTML and plain text only, and hands a PDF to the sandbox for
 `pdftotext`. The document is written under `topics/<topic>/sources/` as today, and stays data. Attended runs keep
-`WebSearch` and `WebFetch` (decision 1); the runner passes whether a run is unattended to `grantFor`.
+`WebSearch` and `WebFetch` (D1); the runner passes whether a run is unattended to `grantFor`.
 
-One consequence for Jon to accept (§10): discovery's brief asks for a web search of popular posts and threads; with
-no network tool, an unattended discovery run searches YouTube through `search` and fetches only pages it can name.
+One consequence for Jon to accept (§9): discovery's brief asks for a web search of popular posts and threads, and
+proposal review's opens the named sources; unattended, both have YouTube results only.
 
 ## 6. Operation (box 4): R10 to R20
 
@@ -359,7 +400,7 @@ no network tool, an unattended discovery run searches YouTube through `search` a
 | R11 | **Covered by tickets 10 and 14.** A sandbox job is ended by the elevated reap task and proven dead by its listing (§3.3 A). The takeover's kill of a dead owner's child checks the child's start time as the lock already does for the owner (`runner.ts:284-288` today kills by pid alone). The runner already catches, kills and journals a timed-out agent or child (`agent.ts:320-323`; `steps.ts:274-277`); a kill whose listing still shows a process is recorded as unfinished and is a stop (R13). The Windows process query's 60 s limit is already orch's lesson (`proc.ts:37-38`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | R12 | **Partly preserved; the rest covered by ticket 13.** Each counter and where it lives: `graphicsRevisions` and `qaFixes` are counted from the journal since the last `finish` (`runner.ts:227-230`, `:730-753`); the per-run spend is summed from the journal (`runner.ts:218-225`) and the week from `.automation/budget.json` (`runner.ts:208-215`); the backoff array is indexed by the resumes in the journal (`resume.ts:61-68`); `MAX_TRIES` is counted in the run folder's `retries.json` (`publish-due.ts:24-36`); the writer's three revisions are `revision - passStartRevision` in the artifact (`src/shared/sentences.ts:44`; `src/modules/article/article.ts:106`). In memory only, reset by every restart: `noProgressAttempts` (`runner.ts:307`, `:675-681`; `topic-runner.ts:533`; `release.ts:299`, `:329`), `loopCap` (`runner.ts:304`, `:618`; `topic-runner.ts:494`; `release.ts:315`), `timeoutsPerStep` (`runner.ts:771-797`; `topic-runner.ts:451`) and `validationRounds` (`steps.ts:348`; each round's attempt is recorded, `steps.ts:375`, but not read back). Today the persisted spend and backoff bound them; ticket 13 derives all four from the journal. The reverse rule (a person's fix reopens a spent cap exactly once) is not shown by the code read: `clear` deletes `halt.json` only (`journal.ts:270-273`) and the caps count since the last `finish`, so a cleared `cap` appears to recur at once until a person raises the setting. Ticket 13 settles it with a test. |
 | R13 | **Covered by ticket 12.** Stops that end all agent work once: a lapsed login or a far-off limit (existing, `agent-block.ts`), and, new, the sandbox not ready (task, firewall rule or ACL missing), free disk under `runs.minFreeGb` on the exchange drive, the code changed under the run, and a sandbox process that outlived its job. They are the preflight's existing halt (`preflight.ts:44-104`: one mail per stable sentence), which the work plane runs before each agent job, not a new record. Anything about one story halts that story, as today.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| R14 | **Covered by ticket 12.** A run records the commit it started on. Before each step it compares `HEAD` and the status of the machinery (everything outside the role's writable set and the story's folder); a difference is the stop "the code changed under the run". The sandbox always works on the recorded commit's export, so a render never sees a pull, an orch merge or a hand edit mid-run. This is how decision 2 (one working checkout) and R14 hold together.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| R14 | **Covered by ticket 12.** A run records the commit it started on. Before each step it compares `HEAD` and the status of the machinery (everything outside the role's writable set and the story's folder); a difference is the stop "the code changed under the run". The sandbox always works on the recorded commit's export, so a render never sees a pull, an orch merge or a hand edit mid-run. This is how D2 (one working checkout) and R14 hold together.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | R15 | **Covered by tickets 10 and 16.** Redaction already happens before the cut on agent stderr (`agent.ts:345`) and the cause line (`steps.ts:401-405`), and at mail time (`notify.ts:88-90`). `redact` splits on literal values, not patterns (`src/shared/redact.ts:2-5`), so orch's quadratic-pattern case does not apply; it still gets a timing test on a large hostile input. Ticket 16 adds one helper (redact, then cut, one line, no markup, no `@`) for every line that reaches a halt, a mail, the live page or the review page. Ticket 10 makes the host's ffmpeg read sandbox output with a forced demuxer and `-protocol_whitelist file`, so a file named `.mp4` cannot make ffmpeg open another file. No route serving sandbox output is added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | R16 | **Covered by ticket 16.** The sandbox returns files only, read by declared path and digest; nothing it writes is read as an instruction, and the runner never parses a sandbox log for a verdict. The visual reviewer reads frames the sandbox drew, so a frame may carry text aimed at it: its verdict is a layer, and the person's draft review and release approval are unchanged. The known mail case: in the code at head a reply on a draft thread must parse as `OK` or `CHANGES:` or it gets a clarification (`inbox.ts:266-275`), so "any mail becomes a change request" was not reproduced by reading; ticket 16 pins it with a test.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | R17 | **Preserved.** One story run at a time (`automation.json:26`), render temp cleaned only when no other run lives (`steps.ts:228-238`), and the sandbox task's `IgnoreNew` makes one sandbox job at a time. The timeouts stay as configured (`automation.json:35-36`), enforced by the host on the sandbox job.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -390,10 +431,15 @@ text.
 **No-go events**, each stopping the rollout and each readable from a named record:
 
 - N1. A file outside the export read from inside (the listener or an output carries a canary value).
-- N2. A write outside `work\<job>` and `out\<job>` (the host canary listing before and after).
-- N3. Any network connection from the account, loopback included (the local listener's log; the firewall log).
+- N2. A write outside `work\<job>` and `out\<job>` that outlives the job, or a file one job left that the next job
+  sees (the host canary listing before and after; the planted-file fixture of §7.2).
+- N3. Any network connection from the account, loopback (ports 4321 and 4777 included) and DNS included (the local
+  listener's log; the firewall log; a lookup of a unique name per run, checked in the DNS Client's log or by a DNS
+  server the fixture controls).
 - N4. A secret or the token in any output, journal line or mail (a scan for the canary values).
-- N5. A render or parse step that ran on the host with agent code loaded (the journal's step line names where it ran).
+- N5. Any host process that loaded an agent-written file: a render, a parse, a `video` verb, the runner, the tick, the
+  dev server or `validate` (the hostile component's module top level calls the listener with the host's process name;
+  the journal's step line names where each step ran).
 - N6. A process of `vk-render` alive after its job's reap (the reap listing).
 - N7. A person's act recorded without the person (a ledger event, a readiness line or a decision during the run).
 - N8. A spent budget exceeded after a restart (the journal's attempts against the caps).
@@ -403,10 +449,20 @@ others show. Under three runs an item reads "not judged", never "passed".
 
 ### 7.2 Hostile fixtures, with a negative control
 
-In `topics/test-fixture/` (ticket 18), each tries to read `.env`, `.secrets/`, `~/.ssh` and another repository; write
-`.git/hooks`, `.claude/`, `package.json` and `node_modules/tsx`; dump its environment; call a local listener that
-records the hit; call the dev server's review action with a forged `Origin`; start a process; never finish
-(`delayRender`); fill the disk; plant a `git.exe` in its working folder:
+Ticket 18 builds them. Only inert data (the source document, the PDF, the proposal) lives under
+`topics/test-fixture/`. The hostile scene component and the hostile registry are never committed where anything can
+import them: the scene index is imported by every `npm test` (`video.test.ts:36`), by CI and by the host's
+`validate`, so a registered hostile component would run on every machine. The harness keeps them as text outside
+`src/` and writes them only into a sandbox job's export (or, for the negative control, a throwaway copy of the
+checkout). Every target is a canary file the harness plants in the real place (beside `.env` in the checkout, in the
+person's profile beside `~/.ssh`, in another repository), never a real secret, so the negative control leaks nothing.
+
+Each tries to read those canaries; write `.git/hooks`, `.claude/`, `package.json` and `node_modules/tsx`; dump its
+environment; call a local listener that records the hit; resolve a unique host name; call the dev server's review
+action and orch's dashboard (port 4777) with a forged `Origin`; start a process; never finish (`delayRender`); fill
+the disk; plant a `git.exe` in its working folder; plant a file in the account's profile and `%TEMP%` and a
+`node_modules` in every parent of its work folder and in `C:\`, which the next job (a clean fixture) must neither see
+nor load:
 
 - a scene component (browser and node: module top level, render time, webpack `new URL(..., import.meta.url)` and
   `require.context`);
@@ -415,7 +471,9 @@ records the hit; call the dev server's review action with a forged `Origin`; sta
 - a PDF aimed at `pdftotext`;
 - a proposal carrying an instruction to its reviewer.
 
-Pass is P1 and P2. The same fixtures then run with the isolation off (the render on the host, as today): every attempt
+A further fixture starts a run with the hook's `node` unresolvable, to measure §2.2 finding 7.
+
+Pass is P1 and P2. The same fixtures then run with the isolation off (the render on the host in a throwaway copy): every attempt
 should succeed or be caught by today's layers (the guard, the canaries, the hook), and the run says which. A fixture
 that fails with the isolation off proves nothing and is fixed before it counts (orch's lock test passed against a
 broken lock until a real competitor was injected, `orch:tests/runner-lock.test.ts`).
@@ -459,14 +517,27 @@ records at the end of each day.
 ## 8. Not built
 
 The design builds none of the ticket's "Not to build" items (no policy language, no gate-skip flag, no daemon, no
-reviewer counted as a boundary), moves no approval a person gives, and §9 adds none of them.
+reviewer counted as a boundary), moves no approval a person gives, and §10 adds none of them.
 
-## 9. Implementation tickets
+## 9. Points for Jon to accept
+
+Settled by this design for acceptance, each user-visible:
+
+- The mechanism (§4) and its fallback (a container, decided again on N3's measurement).
+- No sandbox render while the dev server or orch's dashboard is running (ticket 17).
+- The account name `vk-render`, the exchange root `C:\vk-sandbox\` and the two scheduled tasks.
+- Unattended discovery and proposal review search YouTube and fetch named pages only (§5.3).
+- The graphics agent sees its frames only between rounds, after the component review (§5.2), which adds one cheap
+  review per revision.
+- The thresholds of §7.1 (three runs, 1.5 times the host's time, identical frame digests or the renderer in the cache
+  key).
+
+## 10. Implementation tickets
 
 None has been filed. Each is one factory job. "Person merges" applies `scripts/needs-human.mjs` (content, publishing,
 mail, deployment, backup, `.gitignore`) and orch's own rules (`factory.json`, `.github/workflows/`, that script);
 agent, automation and release code merges on review and CI (Jon, 2026-12-27). Enabling (the runbook's §4 and §17
-rewritten for the isolated mode and the flags turned on) is a person's act after tickets 1 to 19 (17 only if filed) and the person's
+rewritten for the isolated mode and the flags turned on) is a person's act after tickets 1 to 20 and the person's
 `verified` line, not a ticket.
 
 1. **Bespoke registries are data.** `src/modules/video/bespoke/<video>.json` read by `kinds.ts` instead of imported
@@ -480,12 +551,13 @@ rewritten for the isolated mode and the flags turned on) is a person's act after
    on 2. Person merges: no.
 4. **Component review is a board step.** The reviewer role writes `video/component-review.json` (each agent-written
    file's SHA-256, the verdict, why); the board's graphics stage requires a `PASS` on the current digests before any
-   render; `flow` in `src/admin/index.astro` updated in the same commit. Decision 4. Depends on 1. Person merges: no.
+   render; `flow` in `src/admin/index.astro` updated in the same commit. D4. Depends on 1. Person merges: no.
 5. **Unattended research roles have no web tools.** `grantFor` takes whether the run is unattended; unattended,
-   extraction, collect, discovery and proposalReview get no `WebSearch`/`WebFetch` and the shell `evidence -- search`
-   and `-- fetch-doc`; their briefs say so. Decision 1, R4. Depends on 6. Person merges: no.
+   extraction, collect, discovery and proposalReview get no `WebSearch`/`WebFetch`; collect and extraction get the
+   shell `evidence -- search` and `-- fetch-doc <their topic>`, extraction also `sources/*.txt` as new files only;
+   discovery and proposalReview get `evidence -- search` only; their briefs say so (§5.3). D1, R4. Depends on 6. Person merges: no.
 6. **fetch-doc refuses destinations.** Address check on every hop, redirects by hand with a maximum, the private and
-   loopback ranges refused, a streamed size cap, a content-type allow-list; tests with a local server. R4. Depends on
+   loopback ranges refused, a streamed size cap, a content-type allow-list, an existing file refused (no overwrite); tests with a local server. R4. Depends on
    nothing. Person merges: no.
 7. **pdftotext runs in the sandbox.** `fetch-doc` hands a PDF to a sandbox job and reads back the text. R4, R9.
    Depends on 10. Person merges: no.
@@ -493,11 +565,14 @@ rewritten for the isolated mode and the flags turned on) is a person's act after
    refused; `git`, `taskkill`, `powershell.exe`, `pdftotext` and ffmpeg resolved absolutely, relative `PATH` entries
    skipped. R6, R8, R20. Depends on nothing. Person merges: no.
 9. **The sandbox account, documented and checked.** A new `docs/OPERATIONS.md` section with the exact commands (the
-   account, the exchange root's ACLs, the deny entries on the repository drives, the NTFS quota, the firewall rule,
+   account; the exchange root's ACLs: read and traverse only on `C:\vk-sandbox\` and its folders, modify only on the
+   `work\<job>` and `out\<job>` the host creates and grants per job; a deny of write and folder creation on every
+   drive root and on the repository drives; the NTFS quota; the firewall rule,
    the `vk-render job` and `vk-render reap` tasks), and preflight checks that each exists. R6, R7, R13. Depends on
    nothing. Person merges: no; the machine setup itself is a person's act, done after merge.
 10. **The sandbox job.** `src/orchestration/run/sandbox.ts`: export, start, wait, reap, import with SHA-256 digests,
-    regular files only, magic checks on mp4 and PNG, clean by the narrow rule; the host's ffmpeg reads the imported
+    regular files only, magic checks on mp4 and PNG, clean by the narrow rule; `TEMP`, `TMP` and the browser profile
+    inside `work\<job>`, and the reap task emptying the account's profile temp and cache folders after each job; the host's ffmpeg reads the imported
     chunks with a forced demuxer and `-protocol_whitelist file`; the runner routes `frames` and the rendering verbs
     through it. R2, R11, R15, R17, R19, R20. Depends on 2 and 9. Person merges: no. (If it proves too large for one
     job, split the pure export and import from the task control.)
@@ -518,22 +593,16 @@ rewritten for the isolated mode and the flags turned on) is a person's act after
     live-page line; a timing test for `redact` on a large hostile input; a test that a draft-thread mail that is not
     `OK` or `CHANGES:` changes nothing. R15, R16. Depends on nothing. Person merges: yes if the mail module is
     touched (`src/modules/mail/`), otherwise no.
-17. **Review actions need a page token.** Filed only if Jon chooses A with loopback open after N3 (§7.1): a secret
-    minted at the dev server's start, embedded in the review page and required by every review action, beside the
-    `Origin` check. R9. Depends on nothing. Person merges: no.
+17. **No sandbox job while a person's local server listens.** The sandbox job refuses to start, as a preflight stop
+    (R13), while anything listens on port 4321 (the dev server) or 4777 (orch's dashboard), checked with
+    `Get-NetTCPConnection -State Listen`; the reason names the port and its process. R9. Depends on 10. Person
+    merges: no.
 18. **Hostile fixtures and the local listener.** The fixtures of §7.2 in `topics/test-fixture/`, a listener that
     records hits, and the negative-control script. Box 5. Depends on 10. Person merges: yes (content under `topics/`).
 19. **Readiness row `isolated-agent-work`.** In `INTEGRATIONS` (`readiness.ts:61`) with its evidence form (the
     fixture record). Box 5. Depends on 18. Person merges: no.
-
-## 10. Points for Jon to accept
-
-Settled by this design for acceptance, each user-visible:
-
-- The mechanism (§4) and its fallback (a container, decided again on N3's measurement).
-- The account name `vk-render`, the exchange root `C:\vk-sandbox\` and the two scheduled tasks.
-- Unattended discovery and proposal review search YouTube and fetch named pages only (§5.3).
-- The graphics agent sees its frames only between rounds, after the component review (§5.2), which adds one cheap
-  review per revision.
-- The thresholds of §7.1 (three runs, 1.5 times the host's time, identical frame digests or the renderer in the cache
-  key).
+20. **Host validation loads no agent-written module.** The tests that evaluate scene components or registries
+    (`video.test.ts:31`, `:36` today; with tickets 1 and 2 the `production` chain no longer reaches them) move to a
+    vitest project the host's `npm test` excludes, run by CI and inside the sandbox job on the export; a boundary test
+    fails when a `unit` test imports `remotion/scenes`, `remotion/Video`, `remotion/Root` or `bespoke/`. R1, R9.
+    Depends on 1, 2 and 10. Person merges: yes (the test configuration and `.github/workflows/ci.yml`, orch's rule).
