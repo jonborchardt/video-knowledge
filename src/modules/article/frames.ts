@@ -51,15 +51,10 @@ export async function captureFrames(
   const dir = dirname(index);
   const base = `http://127.0.0.1:${opts.port}`;
   const restoreEnv = fixtureSiteFor(topic);
-  let server: Awaited<ReturnType<typeof dev>>;
-  try {
-    server = await dev({ root, server: { host: '127.0.0.1', port: opts.port }, logLevel: 'error' });
-  } catch (e) {
-    restoreEnv();
-    throw e;
-  }
+  let server: Awaited<ReturnType<typeof dev>> | undefined;
   let browser: Browser | null = null;
   try {
+    server = await dev({ root, server: { host: '127.0.0.1', port: opts.port }, logLevel: 'error' });
     browser = await chromium.launch();
     const tiles: PageIndex['tiles'] = [];
     const shots: { file: string; buffer: Buffer }[] = [];
@@ -102,7 +97,7 @@ export async function captureFrames(
     return { dir: relative(root, dir).replaceAll('\\', '/'), index: out };
   } finally {
     await browser?.close();
-    await server.stop();
+    await server?.stop();
     restoreEnv();
   }
 }
