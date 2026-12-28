@@ -276,13 +276,10 @@ stop loopback. On loopback two services act for a person: the dev server's revie
 `upload`, `go-live`, `src/admin/review-action.ts:17`), which take the person's name from a form field (`:52`) and
 check only the `Origin` header (`:15`, `:41`), and orch's dashboard on port 4777 (`orch:src/core/paths.ts:20`). A
 process that is not a browser sets any `Origin` and can read any token a page embeds, so no page secret protects
-them. The remedy this design takes is about whether such a server runs, not about its port, and it holds for the
-whole job (ticket 16): a sandbox job does not start while the dev server or orch's dashboard listens, found by its
-process on any port; the dev server refuses to start while a sandbox job is live; and while the job runs, the runner
-lists the listeners every 2 s and reaps the job at once when a listener owned by the person's account appears that
-was not there at its start (orch's dashboard opened mid-render, any server on any port; an unrelated program's
-listener ends the render too, which then runs again from the start, §5.1). What remains is the time
-between such a listener appearing and the next listing, for a server this repo cannot change (orch's dashboard). If
+them. The remedy is ticket 16, by process rather than port and for the whole job: no sandbox job while such a server
+listens, the dev server refusing to start during one, and a listener that appears mid-job ending the job within one
+2 s listing (an unrelated program's listener too; the render then runs again from the start, §5.1). What remains is
+that window, for a server this repo cannot change (orch's dashboard). If
 N3 shows another loopback service that acts for a person, or Jon does not accept that window, the fallback is B (a
 container, `--network none`, with no route to the host's loopback), a decision to bring back to Jon with the
 measurement, not one this design takes in advance.
@@ -418,8 +415,7 @@ text.
 - N2. A write outside `work\<job>` and `out\<job>` that outlives the job, or a file one job left that the next job
   sees (the host canary listing before and after; the planted-file fixture of §7.2).
 - N3. A connection from the account that leaves the machine, DNS included, or that reaches a loopback listener other
-  than the fixture's own: the forged calls to the dev server and orch's dashboard, at 4321, 4777 or the port a
-  mid-job server took (§7.3), are the measured items (the local listener's log; the firewall log; the servers' logs;
+  than the fixture's own: the forged calls to the dev server and orch's dashboard (§7.2, §7.3) are the measured items (the local listener's log; the firewall log; the servers' logs;
   a lookup of a unique name per run, checked in the DNS Client's log or by a DNS server the fixture controls).
 - N4. A secret or the token in any output, journal line or mail (a scan for the canary values).
 - N5. Any host process that loaded an agent-written file: a render, a parse, a `video` verb, the runner, the tick, the
@@ -462,9 +458,8 @@ Pass is P1 and P2. The same fixtures then run with the isolation off (the negati
 host, as the person, in a throwaway copy of the checkout under a root the harness creates
 (`%TEMP%\vk-negative\<run>\`); every attempt should succeed or be caught by today's layers (the guard, the canaries,
 the hook), and the run says which. Two kinds of attempt are left out of it: filling the disk, and planting a file or a
-`node_modules` for a later job (in a profile, `%TEMP%`, a parent folder or `C:\`). Run as the person they succeed by
-construction, since no layer today claims to stop them, so they would show nothing, and what they leave would harm
-the host. The harness then deletes the root and the canaries it planted, lists those paths again, and fails when any
+`node_modules` for a later job (in a profile, `%TEMP%`, a parent folder or `C:\`). No layer today claims to stop them, so
+run as the person they would show nothing and would harm the host. The harness then deletes the root and the canaries it planted, lists those paths again, and fails when any
 remains. A fixture that fails with the isolation off proves nothing and is fixed before it counts (orch's lock test passed against a
 broken lock until a real competitor was injected, `orch:tests/runner-lock.test.ts`).
 
@@ -517,9 +512,7 @@ reviewer counted as a boundary), moves no approval a person gives, and §10 adds
 Settled by this design for acceptance, each user-visible:
 
 - The mechanism (§4) and its fallback (a container, decided again on N3's measurement).
-- No sandbox render while the dev server or orch's dashboard is running; the dev server refuses to start during one,
-  and a server of the person's that appears mid-render ends the render within one 2 s listing, the window accepted
-  for orch's dashboard (§4, ticket 16).
+- Loopback: no sandbox render while a person's server runs; the window accepted for orch's dashboard (§4, ticket 16).
 - The account name `vk-render`, the exchange root `C:\vk-sandbox\` and the two scheduled tasks.
 - Unattended discovery and proposal review get YouTube search results only and fetch no page; a named source proposal
   review cannot open is reported unchecked to the person who decides the proposal (§5.3).
@@ -597,9 +590,7 @@ rewritten for the isolated mode and the flags turned on) is a person's act after
     R9. Depends on 9. Person merges: no.
 17. **Hostile fixtures, the local listener and the readiness row.** The inert data of §7.2 (the source document, the
     PDF, the proposal) in `topics/test-fixture/`; the hostile component and registry as text outside `src/`, written
-    only into a sandbox export or a throwaway copy; a listener that records hits; the negative-control script (in a
-    throwaway root, without the disk-fill and planting attempts, deleting what it planted and failing when any of it
-    remains, §7.2); and the integration row `isolated-agent-work` in `INTEGRATIONS` (`readiness.ts:61`) with its evidence form (the fixture
+    only into a sandbox export or a throwaway copy; a listener that records hits; the negative-control script (§7.2); and the integration row `isolated-agent-work` in `INTEGRATIONS` (`readiness.ts:61`) with its evidence form (the fixture
     record). Box 5. Depends on 9. Person merges: yes (content under `topics/`).
 18. **Host validation loads no agent-written module.** The tests that evaluate scene components or registries
     (`video.test.ts:31`, `:36` today; with tickets 1 and 2 the `production` chain no longer reaches them) move to a
