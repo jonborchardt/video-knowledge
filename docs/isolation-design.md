@@ -383,9 +383,9 @@ Unattended, each research role gets its documents this way (the hook still admit
   not open as unchecked, and the person who approves or rejects the proposal sees that.
 
 `fetch-doc` today writes with `writeFileSync` and no existence check (`fetch-doc.ts:91-94`), so it would overwrite a
-cited source; ticket 6 makes it refuse an existing file. It also resolves and checks the address it connects to on every hop (redirects
-followed by hand, a small maximum), refuses loopback, private, link-local, unique-local and metadata addresses, stops
-reading at the size cap instead of after it, accepts PDF, HTML and plain text only, and hands a PDF to the sandbox for
+cited source. Ticket 6 makes it refuse an existing file, resolve and check the address it connects to on every hop
+(redirects followed by hand, a small maximum), refuse loopback, private, link-local, unique-local and metadata addresses, stop
+reading at the size cap instead of after it and accept PDF, HTML and plain text only; ticket 7 hands a PDF to the sandbox for
 `pdftotext`. The document is written under `topics/<topic>/sources/` as today, and stays data. Attended runs keep
 `WebSearch` and `WebFetch` (D1); the runner passes whether a run is unattended to `grantFor`.
 
