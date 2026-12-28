@@ -95,19 +95,14 @@ function canaryFiles(root: string, home: string): string[] {
       if (existsSync(join(base, pat))) files.push(join(base, pat));
       return;
     }
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) return;
+    if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
     const walk = (d: string) => {
       for (const name of readdirSafe(d)) {
         const full = join(d, name);
-        // a name listed but gone when stat'ed (Git deleting a transient file under .git) is skipped
-        let isDir: boolean;
-        try {
-          isDir = statSync(full).isDirectory();
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
-          throw e;
-        }
-        if (isDir) walk(full);
+        // a name listed but gone when stat'ed (Git deleting a transient file under .git) is skipped; other errors throw
+        const st = statSync(full, { throwIfNoEntry: false });
+        if (!st) continue;
+        if (st.isDirectory()) walk(full);
         else if (matchesAny(relative(base, full), [pat])) files.push(full);
       }
     };
