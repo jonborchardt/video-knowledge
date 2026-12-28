@@ -7,7 +7,7 @@
 // Nothing here retries forever: a sync, a verification read or a Short's go-live that keeps failing is tried
 // MAX_TRIES times (counted under the story's run folder, since the ledger keeps one copy of an identical event),
 // then the story halts `step-failed` once, so the halt mail and `status` name it.
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Automation } from '../../shared/automation';
 import { MANIFEST_FILE, REVIEW_DIR, ROOT, readJson, scriptDir, topicsDir, writeJsonAtomic } from '../../shared/io';
@@ -40,6 +40,9 @@ export function countTry(dir: string, key: string, since: string): number {
   writeJsonAtomic(retriesPath(dir), all);
   return tries;
 }
+
+/** Forgets every count: a person asked for the steps to be tried again. */
+export const clearTries = (dir: string): void => rmSync(retriesPath(dir), { force: true });
 
 export interface PublishDeps {
   now?: () => number;

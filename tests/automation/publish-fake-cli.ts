@@ -208,7 +208,7 @@ export function fakePublishCli(
     const [channel, ...rest] = v.split(':');
     const detail = rest.join(':');
     const key = channel === 'tick' ? 'request' : 'messageId';
-    return { channel: channel as 'email' | 'tick', ...(detail && { [key]: detail }) };
+    return { channel: channel as 'email' | 'tick' | 'review-page', ...(detail && { [key]: detail }) };
   };
   const notes = (args: string[], timeFlag: string): ReviewNote[] => {
     const out: ReviewNote[] = [];
@@ -279,7 +279,7 @@ export function fakePublishCli(
                 at: flag(rest, '--at'),
                 notes: notes(rest, '--at-seconds'),
                 paid: flags(rest, '--paid'),
-                via: { ...via(rest)!, channel: 'email' },
+                via: via(rest)!,
                 root: f.root,
                 now: opts.now?.(),
               },
