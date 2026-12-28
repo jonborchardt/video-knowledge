@@ -1,9 +1,11 @@
 // `npm run video -- init`: draft video/render.json from the storyboard, so no stage input is written by hand. Every
-// scene in order, the draft voice, generic kinds where the category alone picks the wrong one, a typing cue on the
-// first spoken word of a question card (otherwise it waits for its own words, spoken late), and chapters from the
-// script's sections. Diagrams and animations are listed, not guessed: they become the run's graphics step.
+// scene in order, the release voice (a fixture topic keeps the draft voice), generic kinds where the category alone
+// picks the wrong one, a typing cue on the first spoken word of a question card (otherwise it waits for its own words,
+// spoken late), and chapters from the script's sections. Diagrams and animations are listed, not guessed: they become
+// the run's graphics step.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isFixtureTopic } from '../../config/site';
 import { readJson, toJson, ROOT, FILES, scriptDir, storySlug } from '../../shared/io';
 import { chapterTitle, sentences } from '../../shared/sentences';
 import type { EvidencePackage, Script, Storyboard } from '../../shared/types';
@@ -18,6 +20,7 @@ export function draftRenderConfig(
   storyboard: Storyboard,
   script: Script,
   generic: KindRegistry = GENERIC,
+  voice: 'azure' | 'edge' = 'azure',
 ): { config: RenderConfig; needsGraphics: string[] } {
   const text = new Map(sentences(script).map((s) => [s.id, s.text]));
   const kinds: Record<string, SceneKind> = {};
@@ -58,7 +61,7 @@ export function draftRenderConfig(
     config: {
       scenes: storyboard.scenes.map((s) => s.id),
       // The voice at its natural pace: slowing it to -10% added about a minute to a twelve-minute video.
-      voice: { provider: 'edge', voice: 'en-US-AndrewMultilingualNeural', rate: '+0%' },
+      voice: { provider: voice, voice: 'en-US-AndrewMultilingualNeural', rate: '+0%' },
       leadSeconds: 0.6,
       gapSeconds: 0.3,
       cues,
@@ -81,7 +84,7 @@ export function initVideo(
   const script = readJson<Script>(join(dir, FILES.script));
   if (!sb?.scenes || !script) throw new Error(`no storyboard.json or script.json in ${dir}`);
   const generic = registryFor(readJson<EvidencePackage>(join(dir, FILES.pkg)));
-  const { config, needsGraphics } = draftRenderConfig(sb, script, generic);
+  const { config, needsGraphics } = draftRenderConfig(sb, script, generic, isFixtureTopic(topic) ? 'edge' : 'azure');
   const file = join(dir, VIDEO_DIR, VIDEO_FILES.config);
   const kept = !opts.force ? readJson<RenderConfig>(file) : null;
   if (kept) {
