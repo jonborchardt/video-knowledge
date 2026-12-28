@@ -39,12 +39,12 @@
       },
       {
         "act": "accept the draft or send it back",
-        "how": "reply OK or CHANGES: to the draft mail, or the review page; by policy an agent may (review.draft: agent), never for a release",
+        "how": "only an older Edge draft or a fixture has one (a new video is packaged as the release build): reply OK or CHANGES: to the draft mail, or the review page; by policy an agent may (review.draft: agent), never for a release",
         "refusesAutomated": false
       },
       {
         "act": "release approval",
-        "how": "reply OK / OK at <when> / CHANGES: / PAID OK to the release mail (publish decide), or the review page, or npm run publish -- approve",
+        "how": "Approve and publish on the review page (run -- release: the video, its Shorts and its page, one click), or reply OK / OK at <when> / CHANGES: / PAID OK to the release mail (publish decide)",
         "refusesAutomated": true,
         "short": "release approval",
         "gates": {
@@ -53,8 +53,8 @@
         }
       },
       {
-        "act": "decide the release: OK (the tick goes live under it once the page is up), OK at (a schedule), or go live by hand",
-        "how": "publish decide --verdict ok | schedule --at, or publish -- go-live | scheduled",
+        "act": "decide the release: the button or an OK (go-live runs under it once the page is up), OK at (a schedule), or go live by hand",
+        "how": "run -- release, publish decide --verdict ok | schedule --at, or publish -- go-live | scheduled",
         "refusesAutomated": true,
         "short": "go-live or schedule",
         "gates": {
@@ -243,7 +243,12 @@
     },
     "releaseLoop": {
       "verb": "inside run -- story after packaged",
-      "what": "draft upload by policy, video final once accepted, the Shorts, every output uploaded private, pushed and verified, the release manifest, publish request --channel email; dispatches on publishing's OutputStep"
+      "what": "for a draft build only: its upload by policy and video final once accepted; then the Shorts, every output uploaded private, pushed and verified, the release manifest, publish request --channel email; dispatches on publishing's OutputStep"
+    },
+    "release": {
+      "verb": "npm run run -- release <topic> <story-id> --release <releaseSha> --by <person>",
+      "what": "the one-button release, started by a person from the review page: request and decide, the launch, the deploy probe, go-live and verify, the Shorts in order, the X post by policy and the launch mail, then the site once more; every output already uploaded privately; run again, it resumes",
+      "flag": "launch.push; never scheduled, an automated name is refused"
     },
     "topicRun": {
       "verb": "npm run run -- topic <topic>",

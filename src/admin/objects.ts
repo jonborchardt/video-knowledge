@@ -299,7 +299,8 @@ export const cols: Col[] = [
         t: 'Build',
         d: ['segment.mp4 named by its sha; build-report;', 'review/: the package you watch'],
         owner: 'video',
-        writer: 'npm run video -- spike (draft, edge voice) and final (release, Azure voice); package writes review/',
+        writer:
+          'npm run video -- spike (the release voice, Azure; a fixture uses edge) and final (re-voices an older edge draft); package writes review/',
         valid:
           'QA RESULT: PASSED; the package refuses an mp4 whose sha QA did not check; a clearance is recorded, never implied',
         file: 'video/segment.mp4, build-report.json, review/review.json',
@@ -347,7 +348,7 @@ export const cols: Col[] = [
         owner: 'publishing',
         writer: 'npm run publish (every verb idempotent); metadata may be hand-edited',
         valid:
-          'append-only events; a public upload needs a prior approved for that build; only a person approves or goes live',
+          'append-only events; a public upload needs a prior approved for that build; only a person approves and decides (a go-live runs under that decision)',
         file: 'scripts/<slug>/publish.json',
       },
       {
@@ -373,7 +374,7 @@ export const cols: Col[] = [
       {
         id: 'approval',
         t: 'Approval request and decision',
-        d: ['approval-requested binds the manifest sha;', 'decided by OK, OK at <when>, CHANGES: (publish decide)'],
+        d: ['approval-requested binds the manifest sha;', 'decided by the button or a mailed reply'],
         owner: 'publishing',
         writer: 'npm run publish -- request (automation), decide (a person, never automated:)',
         valid:
@@ -393,9 +394,9 @@ export const cols: Col[] = [
       {
         id: 'launch',
         t: 'Launch record',
-        d: ['.automation/launch/: seed, brand, build, freeze,', 'validate, commit, push, probes, liveAt, posted'],
+        d: ['.automation/launch/: seed, brand, build, freeze,', 'validate, push, liveAt, posted, refreshed'],
         owner: 'orchestration',
-        writer: 'the launch job (npm run run -- launch) and the tick’s probe',
+        writer: 'Approve and publish (npm run run -- release), or the launch job (run -- launch) and the tick’s probe',
         valid:
           'resumable step by step; live only once the deploy probe answers; the X post after that, or not-configured',
         file: '.automation/launch/<topic>--<slug>.json',
@@ -405,7 +406,7 @@ export const cols: Col[] = [
         t: 'X post',
         d: ['social.json: an intent before the call, the', 'id after; once per text, never a fixture'],
         owner: 'social',
-        writer: 'npm run social -- post (the launch probe when enabled.social)',
+        writer: 'npm run social -- post (the release command or the tick, when enabled.social)',
         valid:
           'refused while enabled.social is off or the output is not live; not configured without a handle and keys; one post per textSha',
         file: 'scripts/<slug>/social.json',

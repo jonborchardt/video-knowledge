@@ -1,7 +1,7 @@
 {
   "about": "Every object the repo keeps, in the column of the stage that makes it; the edges between them. Copied from the admin Objects tab (src/admin/objects.ts: cols, edges). Regenerate: see README.md.",
   "generatedFrom": "src/admin/objects.ts",
-  "generatedOn": "2026-11-05",
+  "generatedOn": "2026-12-28",
   "legend": {
     "you": "hand-written by a person",
     "owner": "the module that owns the artifact",
@@ -77,7 +77,7 @@
           "d": ["store/topics.json: the watcher store;", "never hand-edited"],
           "owner": "evidence",
           "writer": "npm run record, record-sources, the watcher CLI",
-          "valid": "the store is the only truth of claims and verdicts; a hand edit is reverted by the tree guard",
+          "valid": "the store is the only truth of claims and verdicts; a hand edit during a run is reverted by the tree guard, one between runs leaves the tree dirty for the preflight to name",
           "file": "topics/<topic>/store/topics.json"
         },
         {
@@ -131,7 +131,7 @@
           "t": "Dataset",
           "d": ["data/<id>.json: evidence numbers with", "a cite per point; shown on /data/"],
           "owner": "evidence",
-          "writer": "a person or an agent, through the data brief",
+          "writer": "a person (topics/<topic>/data/*.json, read by evidence datasets.ts)",
           "valid": "every point cites a passage; a tool’s defaults cite a dataset",
           "file": "topics/<topic>/data/<id>.json"
         },
@@ -268,7 +268,7 @@
           "t": "Build",
           "d": ["segment.mp4 named by its sha; build-report;", "review/: the package you watch"],
           "owner": "video",
-          "writer": "npm run video -- spike (draft, edge voice) and final (release, Azure voice); package writes review/",
+          "writer": "npm run video -- spike (the release voice, Azure; a fixture uses edge) and final (re-voices an older edge draft); package writes review/",
           "valid": "QA RESULT: PASSED; the package refuses an mp4 whose sha QA did not check; a clearance is recorded, never implied",
           "file": "video/segment.mp4, build-report.json, review/review.json"
         },
@@ -311,7 +311,7 @@
           "d": ["publish.json: per output an event log", "(uploaded, approved, scheduled, published)"],
           "owner": "publishing",
           "writer": "npm run publish (every verb idempotent); metadata may be hand-edited",
-          "valid": "append-only events; a public upload needs a prior approved for that build; only a person approves and decides (the tick's go-live runs under that decision)",
+          "valid": "append-only events; a public upload needs a prior approved for that build; only a person approves and decides (a go-live runs under that decision)",
           "file": "scripts/<slug>/publish.json"
         },
         {
@@ -326,7 +326,7 @@
         {
           "id": "manifest",
           "t": "Release manifest",
-          "d": ["release-manifest.json: the outputs, article,", "calls to action and X text one sha binds"],
+          "d": ["release-manifest.json: the outputs, article and", "calls to action one sha binds; the X text shown"],
           "owner": "packaging",
           "writer": "npm run video -- package (a release build); packaging -- manifest rewrites it",
           "valid": "releaseSha moves when an output is re-packaged, the article re-locked or a call to action changed, and voids the open request",
@@ -335,7 +335,7 @@
         {
           "id": "approval",
           "t": "Approval request and decision",
-          "d": ["approval-requested binds the manifest sha;", "decided by OK, OK at <when>, CHANGES: or the page"],
+          "d": ["approval-requested binds the manifest sha;", "decided by the button or a mailed reply"],
           "owner": "publishing",
           "writer": "npm run publish -- request (automation), decide (a person, never automated:)",
           "valid": "an rq- id signed with APPROVAL_SECRET; expired, decided or moved requests are refused; every step idempotent, decided last",
@@ -353,9 +353,9 @@
         {
           "id": "launch",
           "t": "Launch record",
-          "d": [".automation/launch/: seed, brand, build, freeze,", "validate, commit, push, probes, liveAt, posted"],
+          "d": [".automation/launch/: seed, brand, build, freeze,", "validate, push, liveAt, posted, refreshed"],
           "owner": "orchestration",
-          "writer": "the launch job (npm run run -- launch) and the tick’s probe",
+          "writer": "Approve and publish (npm run run -- release), or the launch job (run -- launch) and the tick’s probe",
           "valid": "resumable step by step; live only once the deploy probe answers; the X post after that, or not-configured",
           "file": ".automation/launch/<topic>--<slug>.json"
         },
@@ -364,7 +364,7 @@
           "t": "X post",
           "d": ["social.json: an intent before the call, the", "id after; once per text, never a fixture"],
           "owner": "social",
-          "writer": "npm run social -- post (the launch probe when enabled.social)",
+          "writer": "npm run social -- post (the release command or the tick, when enabled.social)",
           "valid": "refused while enabled.social is off or the output is not live; not configured without a handle and keys; one post per textSha",
           "file": "scripts/<slug>/social.json"
         }

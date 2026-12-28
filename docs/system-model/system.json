@@ -36,13 +36,13 @@
     },
     {
       "step": "Approve",
-      "summary": "private upload; one email or the review page; a person decides",
+      "summary": "private upload; a person watches and presses Approve and publish, or replies to the email",
       "modules": ["publishing", "website"],
       "columns": ["Publishing"]
     },
     {
       "step": "Publish",
-      "summary": "a person's OK: the site rebuilt and deployed, then go-live under the decision, Shorts follow, an X post; OK at: a schedule",
+      "summary": "the page deployed, then the video, its Shorts and an X post; the site updated",
       "modules": ["publishing", "website", "social"],
       "columns": ["Publishing", "Operations"]
     },
@@ -70,13 +70,13 @@
     {
       "id": "orchestration",
       "name": "Orchestration",
-      "what": "the board (derived stage, next step, halt kind, column) and the executor (runner, tick, work plane, pick, release loop, inbox, launch, discovery, topic runner, maintenance); coordination only, every write a module CLI as a child",
+      "what": "the board (derived stage, next step, halt kind, column) and the executor (runner, tick, work plane, pick, release loop, inbox, launch, one-button release, discovery, topic runner, maintenance); coordination only, every write a module CLI as a child",
       "see": "modules.json (orchestration), flow.json"
     },
     {
       "id": "modules",
       "name": "Modules (capabilities)",
-      "what": "evidence, stories, script, storyboard, video, packaging, article, shorts, publishing, brand, website, topic-discovery, social, mail, plus shared; each with index.ts (read API) and README.md, and where it has them cli.ts (the write path), briefs/, tests/",
+      "what": "evidence, stories, script, storyboard, video, packaging, article, shorts, publishing, brand, website, topic-discovery, social, mail, audience, plus shared; each with index.ts (read API) and README.md, and where it has them cli.ts (the write path), briefs/, tests/",
       "see": "modules.json"
     },
     {
@@ -101,7 +101,7 @@
   "flows": {
     "research": "proposal -> lists -> store (claims, verdicts) -> report -> stories",
     "production": "evidence package -> script -> review -> storyboard -> graphics -> lock -> render -> soundtrack -> article -> review package",
-    "release": "private upload -> request (email binds the manifest sha) -> person decides -> launch job (site, the page first) -> go-live under the decision (or the schedule) -> Shorts -> X post",
+    "release": "private upload -> request (binds the manifest sha) -> a person decides (Approve and publish, or a reply) -> launch (site, the page first) -> go-live under the decision (or the schedule) -> Shorts -> X post -> the site once more (the button's route)",
     "maintenance": "scan -> record-sources -> report -> revision notes -> stories -> article reaffirm or correction request"
   },
   "files": {
@@ -110,7 +110,7 @@
     "objects.json": "every artifact by stage column, who writes it, what makes it valid, and the edges between them (derived from the admin Objects tab)",
     "externals.json": "every external connection: direction, protocol, secrets, which verb, which flag, readiness state",
     "actors.json": "the person, the nine agent roles, the automation planes, and what each may write",
-    "flow.json": "the stage machines: research stages, production stages, board columns, halt kinds, and the 25-step workflow with the person's steps marked",
+    "flow.json": "the stage machines: research stages, production stages, board columns, halt kinds, and the 26-step workflow with the person's steps marked",
     "tech.json": "runtimes, frameworks, libraries, tests and quality gates",
     "rules.json": "the invariants worth drawing: authority, evidence, derivation, secrets, boundaries"
   }

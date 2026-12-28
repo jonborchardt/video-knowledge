@@ -460,7 +460,7 @@ export async function releaseLoop(
       `the release of ${topic} ${storyId} (${manifest.sequence.join(', ')}) awaits approval: request ${now.request}`,
       {
         kind: 'decide',
-        text: `reply OK, OK at <when> or CHANGES: to the release email (${now.request}), or approve each output on the review page`,
+        text: `press Approve and publish on the review page, or reply OK, OK at <when> or CHANGES: to the release email (${now.request})`,
       },
     );
   }

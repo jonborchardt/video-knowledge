@@ -235,7 +235,7 @@ export async function publishDue(a: Automation, root = ROOT, d: PublishDeps): Pr
           why: `the release request ${latest.request} expired twice without a decision`,
           unblock: {
             kind: 'decide',
-            text: `approve each output on the review page, or npm run publish -- request ${topic} ${storyId} --channel email --renew for a fresh request`,
+            text: `press Approve and publish on the review page, or npm run publish -- request ${topic} ${storyId} --channel email --renew for a fresh request`,
           },
           at: new Date(now()).toISOString(),
           runId: 'tick',

@@ -11,7 +11,7 @@
       "name": "Node ESM scripts (.mjs)",
       "role": "the store's writers: watcher, record, record-sources, merge-claims (thin wrappers over the watcher checkout)"
     },
-    { "name": "Python (VK_PYTHON)", "role": "edge_tts.py: the draft voice" },
+    { "name": "Python (VK_PYTHON)", "role": "edge_tts.py: the voice of a fixture or an older draft" },
     {
       "name": "ffmpeg (FFMPEG_DIR, Remotion's bundled build)",
       "role": "chunk render, mux; the mix itself is PCM in src/modules/video/mix.ts because that ffmpeg has no afade, aloop or limiter"
@@ -60,7 +60,7 @@
       "role": "the chunk cache key and each bespoke graphic's approval key: a hash of normalised sources read from the TypeScript AST"
     },
     {
-      "name": "edge-tts (draft), Azure AI Speech SDK (release), OpenAI (optional)",
+      "name": "Azure AI Speech SDK (the default, the release voice), edge-tts (fixtures, old drafts), OpenAI (optional)",
       "role": "narration with word timings; cues name narration words"
     },
     {

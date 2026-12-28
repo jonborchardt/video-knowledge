@@ -144,17 +144,17 @@ const COLUMN: Record<Column, { label: string; help: string; colour: string }> = 
   },
   'draft-review': {
     label: 'Draft review',
-    help: 'the draft build (edge voice) is packaged: watch it on the review page, send it back with notes or accept it with video final',
+    help: 'an older Edge draft or a fixture is packaged: watch it on the review page, send it back with notes or accept it with video final',
     colour: 'text-warning',
   },
   'your-review': {
     label: 'Your review',
-    help: 'the release build is packaged: upload it privately and record the upload (publish.json)',
+    help: 'the release build is packaged: npm run run -- story makes its Shorts and uploads everything privately (or upload it from the review page, By hand)',
     colour: 'text-success',
   },
   uploaded: {
     label: 'Uploaded',
-    help: 'the release build is uploaded privately: watch it, then approve it with every checklist item ticked (publish.json)',
+    help: 'the release build is uploaded privately: watch it on the review page, then Approve and publish, or send it back with notes',
     colour: 'text-warning',
   },
   'changes-requested': {
@@ -164,7 +164,7 @@ const COLUMN: Record<Column, { label: string; help: string; colour: string }> = 
   },
   approved: {
     label: 'Approved',
-    help: 'the uploaded build is approved and its Shorts are done: set it public or schedule it, then record that (publish.json)',
+    help: 'approved, not public yet: its release is running, stopped or still to finish; the review page shows the steps, and Try again resumes it',
     colour: 'text-success',
   },
   shorts: {
