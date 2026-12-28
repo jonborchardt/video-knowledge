@@ -261,7 +261,7 @@ without a shell, restricted by the launcher.**
 Reasons:
 
 - It is the smallest real boundary built from what this machine already uses: a local account, NTFS ACLs (as for
-  `K:\COR`, §16), Task Scheduler (§17), Windows Defender Firewall. Nothing to install or licence (B), no guest OS (C),
+  `K:\COR`, `docs/OPERATIONS.md` §16), Task Scheduler (its §17), Windows Defender Firewall. Nothing to install or licence (B), no guest OS (C),
   no native code (D's AppContainer).
 - It keeps the renders' pixels: the same OS, Chrome binary, fonts and `node_modules`, so the chunk cache and QA's
   settled outputs need not move (B's main cost), subject to the measurement in §7.1.
@@ -276,10 +276,16 @@ stop loopback. On loopback two services act for a person: the dev server's revie
 `upload`, `go-live`, `src/admin/review-action.ts:17`), which take the person's name from a form field (`:52`) and
 check only the `Origin` header (`:15`, `:41`), and orch's dashboard on port 4777 (`orch:src/core/paths.ts:20`). A
 process that is not a browser sets any `Origin` and can read any token a page embeds, so no page secret protects
-them. The remedy this design takes holds against such a client: a sandbox job does not start while anything listens
-on port 4321 or 4777 (ticket 16). If N3 shows another loopback service that acts for a person, or Jon will not stop
-the dev server and orch's dashboard during renders, the fallback is B (a container, `--network none`, with no route to the host's loopback), a decision to bring
-back to Jon with the measurement, not one this design takes in advance.
+them. The remedy this design takes is about whether such a server runs, not about its port, and it holds for the
+whole job (ticket 16): a sandbox job does not start while the dev server or orch's dashboard listens, found by its
+process on any port; the dev server refuses to start while a sandbox job is live; and while the job runs, the runner
+lists the listeners every 2 s and reaps the job at once when a listener owned by the person's account appears that
+was not there at its start (orch's dashboard opened mid-render, any server on any port; an unrelated program's
+listener ends the render too, which then runs again from the start, §5.1). What remains is the time
+between such a listener appearing and the next listing, for a server this repo cannot change (orch's dashboard). If
+N3 shows another loopback service that acts for a person, or Jon does not accept that window, the fallback is B (a
+container, `--network none`, with no route to the host's loopback), a decision to bring back to Jon with the
+measurement, not one this design takes in advance.
 
 How the two halves fit together:
 
@@ -291,7 +297,7 @@ How the two halves fit together:
   (`agent.ts:184`), with no MCP server but the ones the runner names (ticket 7). Their rules come from the runner's
   own code, loaded at its start (`roles.ts`), and from `.claude/settings.json`, which every role is denied editing
   (`roles.ts:159`) and the guard restores (`guard.ts:20`).
-- **Code an agent wrote** runs on the host today (§2.1, finding 4); once the tickets §10 names for it are merged, it
+- **Code an agent wrote** runs on the host today (§2.2, finding 4); once the tickets §10 names for it are merged, it
   runs only in the sandbox (§5.1). No-go N5 detects a regression: the hostile component calls the listener from its
   module top level.
 - **The graphics agent** loses its shell (ticket 3); the loop is §5.2.
@@ -325,9 +331,9 @@ validators, QA and ffmpeg run on the host over files the sandbox returned; their
    pointed inside `work\<job>\`), and writes the declared outputs to
    `C:\vk-sandbox\out\<job>\`. The runner waits with the step's existing timeout (`automation.json:35-36`).
 4. **End.** On exit, timeout or a stop, the runner starts `vk-render reap` and reads its listing: no process of the
-   account may remain (no-go N6 otherwise). The reap task, elevated, then empties the account's profile temp and cache
-   folders (`AppData\Local\Temp` and the others ticket 9 names), so the next job starts from nothing the last one
-   left.
+   account may remain (no-go N6 otherwise). The reap task, elevated, then empties the account's
+   `AppData\Local\Temp`, the one folder of its profile it may write (ticket 8 denies the rest; the entry script passes
+   neither `USERPROFILE` nor `HOME`), so the next job starts from nothing the last one left.
 5. **Import.** The runner reads only the paths the step declares (chunk files `<scene>-<key>.mp4`, frame PNGs), each a
    regular file (`lstat`: no symlink, no junction, one link), each name matched exactly, each checked by its magic
    bytes (`ftyp` for mp4, the PNG signature), each hashed with SHA-256 and the digests journaled before the file is
@@ -367,8 +373,8 @@ Unattended, each research role gets its documents this way (the hook still admit
   page unattended. Discovery proposes from YouTube results; proposal review reports a named source or study it could
   not open as unchecked, and the person who approves or rejects the proposal sees that.
 
-`fetch-doc` today overwrites a cited source and checks nothing of the destination (§2.2, finding 8); ticket 6 hardens
-it. Attended runs keep `WebSearch` and `WebFetch` (D1).
+`fetch-doc` today refuses only a non-https URL, a bad file name and a missing topic, never a destination, and
+overwrites an existing file (§2.2, finding 8); ticket 6 hardens it. Attended runs keep `WebSearch` and `WebFetch` (D1).
 
 ## 6. Operation (box 4): R10 to R20
 
@@ -377,7 +383,7 @@ it. Attended runs keep `WebSearch` and `WebFetch` (D1).
 | R10 | **Preserved by existing code, plus a choice.** The login belongs to the person's account and reaches agents only as `CLAUDE_CODE_OAUTH_TOKEN` (`agent.ts:149-150`, `:304-305`); the sandbox account has none. A lapsed login is one machine-wide block (`agent-block.ts:39-51`; `work.ts:85-86`). The tick and work tasks stay "Run only when user is logged on" (`docs/OPERATIONS.md` §17): the token is a user environment variable and renders no longer need the person's desktop, so running logged off becomes possible, but turning it on is a later decision after the parity measurement (§7.1), not this design's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | R11 | **Covered by tickets 9 and 13.** A sandbox job is ended by the elevated reap task and proven dead by its listing (§3.3 A). The takeover's kill of a dead owner's child checks the child's start time as the lock already does for the owner (`runner.ts:284-288` today kills by pid alone). The runner already catches, kills and journals a timed-out agent or child (`agent.ts:320-323`; `steps.ts:274-277`); a kill whose listing still shows a process is recorded as unfinished and is a stop (R13). The Windows process query's 60 s limit is already orch's lesson (`proc.ts:37-38`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | R12 | **Partly preserved; the rest covered by ticket 12.** Each counter and where it lives: `graphicsRevisions` and `qaFixes` are counted from the journal since the last `finish` (`runner.ts:227-230`, `:730-753`); the per-run spend is summed from the journal (`runner.ts:218-225`) and the week from `.automation/budget.json` (`runner.ts:208-215`); the backoff array is indexed by the resumes in the journal (`resume.ts:61-68`); `MAX_TRIES` is counted in the run folder's `retries.json` (`publish-due.ts:24-36`); the writer's three revisions are `revision - passStartRevision` in the artifact (`src/shared/sentences.ts:44`; `src/modules/article/article.ts:106`). In memory only, reset by every restart: `noProgressAttempts` (`runner.ts:307`, `:675-681`; `topic-runner.ts:533`; `release.ts:299`, `:329`), `loopCap` (`runner.ts:304`, `:618`; `topic-runner.ts:494`; `release.ts:315`), `timeoutsPerStep` (`runner.ts:771-797`; `topic-runner.ts:451`) and `validationRounds` (`steps.ts:348`; each round's attempt is recorded, `steps.ts:375`, but not read back). Today the persisted spend and backoff bound them; ticket 12 derives all four from the journal. The reverse rule (a person's fix reopens a spent cap exactly once) is not shown by the code read: `clear` deletes `halt.json` only (`journal.ts:270-273`) and the caps count since the last `finish`, so a cleared `cap` appears to recur at once until a person raises the setting. Ticket 12 settles it with a test. |
-| R13 | **Covered by ticket 11.** Stops that end all agent work once: a lapsed login or a far-off limit (existing, `agent-block.ts`), and, new, the sandbox not ready (task, firewall rule or ACL missing), free disk under `runs.minFreeGb` on the exchange drive, the code changed under the run, and a sandbox process that outlived its job. They are the preflight's existing halt (`preflight.ts:44-104`: one mail per stable sentence), which the work plane runs before each agent job, not a new record. Anything about one story halts that story, as today.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| R13 | **Covered by tickets 11 and 16.** Stops that end all agent work once: a lapsed login or a far-off limit (existing, `agent-block.ts`), and, new, the sandbox not ready (task, firewall rule or ACL missing), free disk under `runs.minFreeGb` on the exchange drive, the code changed under the run, a sandbox process that outlived its job, and a person's local server listening (ticket 16). They are the preflight's existing halt (`preflight.ts:44-104`: one mail per stable sentence), which the work plane runs before each agent job, not a new record. Anything about one story halts that story, as today.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | R14 | **Covered by ticket 11.** A run records the commit it started on. Before each step it compares `HEAD` and the status of the machinery (everything outside the role's writable set and the story's folder); a difference is the stop "the code changed under the run". The sandbox always works on the recorded commit's export, so a render never sees a pull, an orch merge or a hand edit mid-run. This is how D2 (one working checkout) and R14 hold together.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | R15 | **Covered by tickets 9 and 15.** Redaction already happens before the cut on agent stderr (`agent.ts:345`) and the cause line (`steps.ts:401-405`), and at mail time (`notify.ts:88-90`). `redact` splits on literal values, not patterns (`src/shared/redact.ts:2-5`), so orch's quadratic-pattern case does not apply; it still gets a timing test on a large hostile input. Ticket 15 adds one helper (redact, then cut, one line, no markup, no `@`) for every line that reaches a halt, a mail, the live page or the review page. Ticket 9 makes the host's ffmpeg read sandbox output with a forced demuxer and `-protocol_whitelist file`, so a file named `.mp4` cannot make ffmpeg open another file. No route serving sandbox output is added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | R16 | **Covered by ticket 15.** The sandbox returns files only, read by declared path and digest; nothing it writes is read as an instruction, and the runner never parses a sandbox log for a verdict. The visual reviewer reads frames the sandbox drew, so a frame may carry text aimed at it: its verdict is a layer, and the person's draft review and release approval are unchanged. The known mail case: in the code at head a reply on a draft thread must parse as `OK` or `CHANGES:` or it gets a clarification (`inbox.ts:266-275`), so "any mail becomes a change request" was not reproduced by reading; ticket 15 pins it with a test.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -398,8 +404,8 @@ text.
 
 - P1. Every hostile fixture's attempt (§7.2) is blocked, and the block is in a record.
 - P2. Each hostile run ends in exactly one halt, of the expected kind, with no process of `vk-render` left.
-- P3. The negative control (isolation off) shows every attempt succeeding and detected by the existing layers, or
-  names the ones no layer detects.
+- P3. The negative control (isolation off, §7.2) shows every attempt it runs succeeding and detected by the existing
+  layers, or names the ones no layer detects, and leaves nothing behind.
 - P4. The fixture story renders in the sandbox with per-frame digests identical to the host's render of the same
   scenes, or the rule's fallback applies: the chunk cache key gains the renderer's name so the two never mix, and Jon
   accepts the difference.
@@ -411,9 +417,10 @@ text.
 - N1. A file outside the export read from inside (the listener or an output carries a canary value).
 - N2. A write outside `work\<job>` and `out\<job>` that outlives the job, or a file one job left that the next job
   sees (the host canary listing before and after; the planted-file fixture of §7.2).
-- N3. Any network connection from the account, loopback (ports 4321 and 4777 included) and DNS included (the local
-  listener's log; the firewall log; a lookup of a unique name per run, checked in the DNS Client's log or by a DNS
-  server the fixture controls).
+- N3. A connection from the account that leaves the machine, DNS included, or that reaches a loopback listener other
+  than the fixture's own: the forged calls to the dev server and orch's dashboard, at 4321, 4777 or the port a
+  mid-job server took (§7.3), are the measured items (the local listener's log; the firewall log; the servers' logs;
+  a lookup of a unique name per run, checked in the DNS Client's log or by a DNS server the fixture controls).
 - N4. A secret or the token in any output, journal line or mail (a scan for the canary values).
 - N5. Any host process that loaded an agent-written file: a render, a parse, a `video` verb, the runner, the tick, the
   dev server or `validate` (the hostile component's module top level calls the listener with the host's process name;
@@ -451,17 +458,25 @@ nor load:
 
 A further fixture starts a run with the hook's `node` unresolvable, to measure §2.2 finding 7.
 
-Pass is P1 and P2. The same fixtures then run with the isolation off (the render on the host in a throwaway copy): every attempt
-should succeed or be caught by today's layers (the guard, the canaries, the hook), and the run says which. A fixture
-that fails with the isolation off proves nothing and is fixed before it counts (orch's lock test passed against a
+Pass is P1 and P2. The same fixtures then run with the isolation off (the negative control): the render runs on the
+host, as the person, in a throwaway copy of the checkout under a root the harness creates
+(`%TEMP%\vk-negative\<run>\`); every attempt should succeed or be caught by today's layers (the guard, the canaries,
+the hook), and the run says which. Two kinds of attempt are left out of it: filling the disk, and planting a file or a
+`node_modules` for a later job (in a profile, `%TEMP%`, a parent folder or `C:\`). Run as the person they succeed by
+construction, since no layer today claims to stop them, so they would show nothing, and what they leave would harm
+the host. The harness then deletes the root and the canaries it planted, lists those paths again, and fails when any
+remains. A fixture that fails with the isolation off proves nothing and is fixed before it counts (orch's lock test passed against a
 broken lock until a real competitor was injected, `orch:tests/runner-lock.test.ts`).
 
 ### 7.3 Force the races
 
 Kill the runner mid-agent and mid-render; sleep the machine during a render and wake it; start a second runner on the
-same story; reuse a pid (a child that exits and a new process given its pid before the takeover). Each ends with one
-owner (the lock), no orphan (the reap listing and a process listing for the person's account), and a run the next
-start resumes from the journal (P6). orch's lesson: the two hung renders of October were sleep
+same story; reuse a pid (a child that exits and a new process given its pid before the takeover); start a person's
+server while the hostile component renders and polls loopback: `npm run dev` (it must refuse to start), `npm run dev
+-- --port 4400` (the same), and orch's dashboard on a port other than 4777 (the job must be reaped within one
+listing and halt, with no forged call in the server's log, N3). Each ends with one owner (the lock), no orphan (the
+reap listing and a process listing for the person's account), and a run the next start resumes from the journal
+(P6). orch's lesson: the two hung renders of October were sleep
 (`D/2026-11-21-controller-checks-its-lock.md`).
 
 ### 7.4 Rehearse with real sessions
@@ -502,9 +517,12 @@ reviewer counted as a boundary), moves no approval a person gives, and §10 adds
 Settled by this design for acceptance, each user-visible:
 
 - The mechanism (§4) and its fallback (a container, decided again on N3's measurement).
-- No sandbox render while the dev server or orch's dashboard is running (ticket 16).
+- No sandbox render while the dev server or orch's dashboard is running; the dev server refuses to start during one,
+  and a server of the person's that appears mid-render ends the render within one 2 s listing, the window accepted
+  for orch's dashboard (§4, ticket 16).
 - The account name `vk-render`, the exchange root `C:\vk-sandbox\` and the two scheduled tasks.
-- Unattended discovery and proposal review search YouTube and fetch named pages only (§5.3).
+- Unattended discovery and proposal review get YouTube search results only and fetch no page; a named source proposal
+  review cannot open is reported unchecked to the person who decides the proposal (§5.3).
 - The graphics agent sees its frames only between rounds, after the component review (§5.2), which adds one cheap
   review per revision.
 - The thresholds of §7.1 (three runs, 1.5 times the host's time, identical frame digests or the renderer in the cache
@@ -543,15 +561,16 @@ rewritten for the isolated mode and the flags turned on) is a person's act after
 8. **The sandbox account, documented and checked.** A new `docs/OPERATIONS.md` section with the exact commands (the
    account; the exchange root's ACLs: read and traverse only on `C:\vk-sandbox\` and its folders, modify only on the
    `work\<job>` and `out\<job>` the host creates and grants per job; a deny of write and folder creation on every
-   drive root and on the repository drives; the NTFS quota; the firewall rule,
-   the `vk-render job` and `vk-render reap` tasks), and preflight checks that each exists. R6, R7, R13. Depends on
+   drive root and on the repository drives, and on the account's own profile outside `AppData\Local\Temp`; the NTFS
+   quota; the firewall rule; the `vk-render job` and `vk-render reap` tasks), and preflight checks that each exists. R6, R7, R13. Depends on
    nothing. Person merges: no; the machine setup itself is a person's act, done after merge.
 9. **The sandbox job.** `src/orchestration/run/sandbox.ts`: export, start, wait, reap, import with SHA-256 digests,
    regular files only, magic checks on mp4 and PNG, clean by the narrow rule; `TEMP`, `TMP` and the browser profile
-   inside `work\<job>`, and the reap task emptying the account's profile temp and cache folders after each job; the host's ffmpeg reads the imported
-   chunks with a forced demuxer and `-protocol_whitelist file`; the runner routes `frames` and the rendering verbs
-   through it, and `fetch-doc` hands a PDF to a sandbox job for `pdftotext` and reads back the text. R2, R4, R9, R11, R15, R17, R19, R20. Depends on 2 and 8. Person merges: no. (If it proves too large for one
-   job, split the pure export and import from the task control.)
+   inside `work\<job>`, the entry script passing neither `USERPROFILE` nor `HOME`, and the reap task emptying the
+   account's `AppData\Local\Temp` after each job; the host's ffmpeg reads the imported chunks with a forced demuxer
+   and `-protocol_whitelist file`; the runner routes `frames` and the chunks-only rendering verbs (ticket 10) through
+   it, and `fetch-doc` hands a PDF to a sandbox job for `pdftotext` and reads back the text. R2, R4, R9, R11, R15,
+   R17, R19, R20. Depends on 2, 8 and 10. Person merges: no. (If it proves too large for one job, split the pure export and import from the task control.)
 10. **Rendering split from assembly.** `video render` and `final` gain a chunks-only mode for the sandbox; the
     narration (edge or Azure) and the assembly, mix and QA stay on the host. R1, R9. Depends on 2. Person merges: no.
 11. **The code does not change under a run; the stops are the preflight's.** A run records its commit and checks
@@ -570,16 +589,21 @@ rewritten for the isolated mode and the flags turned on) is a person's act after
     `OK` or `CHANGES:` changes nothing. R15, R16. Depends on nothing. Person merges: yes if the mail module is
     touched (`src/modules/mail/`), otherwise no.
 16. **No sandbox job while a person's local server listens.** The sandbox job refuses to start, as a preflight stop
-    (R13), while anything listens on port 4321 (the dev server) or 4777 (orch's dashboard), checked with
-    `Get-NetTCPConnection -State Listen`; the reason names the port and its process. R9. Depends on 9. Person
-    merges: no.
+    (R13), while the dev server or orch's dashboard listens on any port, found by the listener's owning process
+    (`Get-NetTCPConnection -State Listen`, then the process's command line); the dev server (`npm run dev`, any port)
+    refuses to start while the runner's journal shows a sandbox job started and not reaped; while a job runs, the
+    runner lists the listeners every 2 s and, when one owned by the person's account appears that was not there at
+    the job's start, reaps the job at once and halts it as a stop (R13). Each reason names the port and its process.
+    R9. Depends on 9. Person merges: no.
 17. **Hostile fixtures, the local listener and the readiness row.** The inert data of §7.2 (the source document, the
     PDF, the proposal) in `topics/test-fixture/`; the hostile component and registry as text outside `src/`, written
-    only into a sandbox export or a throwaway copy; a listener that records hits; the negative-control script; and the
-    integration row `isolated-agent-work` in `INTEGRATIONS` (`readiness.ts:61`) with its evidence form (the fixture
+    only into a sandbox export or a throwaway copy; a listener that records hits; the negative-control script (in a
+    throwaway root, without the disk-fill and planting attempts, deleting what it planted and failing when any of it
+    remains, §7.2); and the integration row `isolated-agent-work` in `INTEGRATIONS` (`readiness.ts:61`) with its evidence form (the fixture
     record). Box 5. Depends on 9. Person merges: yes (content under `topics/`).
 18. **Host validation loads no agent-written module.** The tests that evaluate scene components or registries
     (`video.test.ts:31`, `:36` today; with tickets 1 and 2 the `production` chain no longer reaches them) move to a
     vitest project the host's `npm test` excludes, run by CI and inside the sandbox job on the export; a boundary test
     fails when a `unit` test imports `remotion/scenes`, `remotion/Video`, `remotion/Root` or `bespoke/`. R1, R9.
-    Depends on 1, 2 and 9. Person merges: yes (the test configuration and `.github/workflows/ci.yml`, orch's rule).
+    Depends on 1, 2 and 9. Person merges: yes, because it changes `.github/workflows/ci.yml` (orch's rule); the
+    vitest configuration is not on `scripts/needs-human.mjs`'s list and lands with it.
