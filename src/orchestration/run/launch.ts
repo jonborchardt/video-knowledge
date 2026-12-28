@@ -17,7 +17,7 @@ import { type Halt, clearHalt, readHalt, runDir, writeHalt } from './journal';
 import { acquire, aliveLocks, readLock, release } from './lock';
 import { alive } from './proc';
 import { automationDir } from './notify';
-import { MAX_TRIES, countTry, storiesWithLedgers, triesOf } from './publish-due';
+import { MAX_TRIES, beforeTry, countTry, storiesWithLedgers, triesOf } from './publish-due';
 import { renderLaunched } from './requests';
 import { releaseOf } from './resume';
 import type { RunResult } from './runner';
@@ -31,6 +31,8 @@ export interface LaunchRecord {
   steps: Partial<Record<'pulled' | 'seeded' | 'branded' | 'built' | 'frozen' | 'validated', string>>; // ISO when done
   committed: string | null; // the sha
   pushed: string | null; // the sha pushed to origin main
+  waitingSince?: string; // when the wait for the deploy began: the push, or a person's new try (else `validated`)
+  byButton?: boolean; // the one-button release took it over: it is that command's to finish
   fixtureBranch?: string | null; // a fixture story: the branch the same commit was pushed as (fixture/<run id>)
   previewUrl?: string | null; // a fixture story: where the positive probe looked ('local fallback' without a preview URL)
   probes: number;
@@ -439,6 +441,7 @@ async function launchLocked(
     if (branch) return fail(branch);
     try {
       record.committed = record.pushed = pushMain(d.git, record.committed);
+      record.waitingSince = new Date(now()).toISOString();
       save();
     } catch (e) {
       return fail(`git push failed: ${tail((e as Error).message)}`);
@@ -475,6 +478,8 @@ export interface ProbeDeps {
   env?: NodeJS.ProcessEnv;
   /** One launch only (`npm run run -- probe`); the tick probes them all. */
   only?: { topic: string; storyId: string };
+  /** A person started this try at that time: a final failure recorded before it is attempted once more. */
+  retriedAt?: string;
 }
 
 /** Tick step 5: one probe per pending launch (pushed, not yet live); confirmed, the social post when the policy
@@ -541,7 +546,7 @@ export async function probeLaunches(a: Automation, root = ROOT, d: ProbeDeps): P
       const probe = await probeOf(a, rec, d.fetchFn, root);
       rec.probes += 1;
       if (!probe.ok) {
-        const since = rec.steps.validated ?? rec.startedAt;
+        const since = rec.waitingSince ?? rec.steps.validated ?? rec.startedAt;
         if (now() - Date.parse(since) > a.launch.deployTimeoutMinutes * 60_000) {
           // written once: a stable why (the probe's reason, which changes between ticks, goes in the unblock text),
           // so the halt keeps one key and one date across the ticks that keep probing, and is emailed once
@@ -590,7 +595,7 @@ export async function probeLaunches(a: Automation, root = ROOT, d: ProbeDeps): P
           runId: 'tick',
           board: { stage: 'launch', next: 'the go-live' },
         });
-      if (main.state.failed && !main.state.failed.retryable) {
+      if (main.state.failed && !main.state.failed.retryable && !beforeTry(main.state.failed, d.retriedAt)) {
         // recorded by the verb (YouTube kept it private): a person's; said once, the halt key stays stable
         if (rec.halt?.kind !== 'step-failed')
           goLiveHalt(`${main.id}: ${main.state.failed.step} failed: ${main.state.failed.error}`);

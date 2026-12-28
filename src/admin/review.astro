@@ -50,8 +50,8 @@ const input = 'rounded-sm border bg-background px-2 py-1 text-sm';
 const seek = 'font-mono text-xs text-primary underline-offset-2 hover:underline';
 const why = (c: string | true) => (c === true ? null : c);
 const rel = releaseView(topic, storyId);
-const running = job?.state === 'running';
-const releasing = running && job?.label === 'release';
+const running = job?.state === 'running' || rel.running;
+const releasing = rel.running || (running && job?.label === 'release');
 // only a topic the site builds has a page to preview (a fixture topic has none here)
 const matter = publicTopicNames().includes(topic) ? matterPathOf(topic, storyId) : null;
 const previews = v.shorts.filter((s) => s.status !== 'not-packaged');
@@ -113,6 +113,13 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
     error && (
       <p role="alert" class="mt-3 rounded-sm border border-destructive p-2 text-sm text-destructive">
         {error}
+      </p>
+    )
+  }
+  {
+    rel.running && job?.state !== 'running' && (
+      <p class="mt-3 rounded-sm border p-2 text-sm" data-job="running">
+        A release started earlier is still running (this page refreshes until it ends).
       </p>
     )
   }
@@ -390,7 +397,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
             ].map(([a, label, help, can]) => (
               <form method="post" action={action(a as string)} class="grid gap-1 text-sm">
                 <input type="hidden" name="build" value={v.pkg!.mp4Sha} />
-                <fieldset class="grid gap-1" disabled={can !== true || job?.state === 'running'}>
+                <fieldset class="grid gap-1" disabled={can !== true || running}>
                   <p class={small}>{help}</p>
                   <div class="flex flex-wrap items-center gap-2">
                     <input class={input} name="by" value={me} required aria-label="Your name" />
@@ -404,7 +411,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
               <h3 class="font-semibold">Go live</h3>
               <input type="hidden" name="build" value={v.pkg.mp4Sha} />
               <input type="hidden" name="title" value={title} />
-              <fieldset class="grid gap-2" disabled={!!why(v.can.goLive) || job?.state === 'running'}>
+              <fieldset class="grid gap-2" disabled={!!why(v.can.goLive) || running}>
                 <label class="flex items-center gap-2">
                   <input type="radio" name="when" value="now" required /> Public now
                 </label>

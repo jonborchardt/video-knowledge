@@ -401,7 +401,7 @@ export function renderReadme(pkg: ReviewPackage, tl: Timeline, report: BuildRepo
     release ? `# RELEASE BUILD: ${tl.title}` : `# PRIVATE REVIEW BUILD: ${tl.title}`,
     '',
     release
-      ? `Upload \`${pkg.mp4}\` to YouTube as a **public** video: the build report says narration and music are cleared, and the person who ran the final build approved it (see its command line).`
+      ? `Release it from its review page (Approve and publish). By hand: upload \`${pkg.mp4}\` to YouTube as a **private** video; it is made public only once a person has approved this build. The build report says narration and music are cleared.`
       : `Upload \`${pkg.mp4}\` to YouTube as a **private** video for review. Do not publish. Public release is blocked: ${pkg.provenance.clearance.why.join('; ')}.`,
     '',
     `- ${release ? 'Title' : 'Working title'}: ${pkg.title}`,

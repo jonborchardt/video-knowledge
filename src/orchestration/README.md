@@ -118,7 +118,8 @@ positively). `npm run run -- launch` is the hand verb.
 `publish decide` with `--via review-page`, `launch`, then `probeLaunches` and `publishDue` until the video and every
 Short are live, then `refreshSite` (one more commit and push, so the site shows what is live). It is not a second state
 machine: it calls the same functions the planes call, stops on their halts and resumes from the ledgers and the launch
-record when run again. `releaseView` (`run/release-view.ts`, exported from `index.ts`) derives the page's steps and
+record when run again. Each run is a person's new try: a final failure recorded before it is attempted once more
+(`retriedAt`), the counted tries start over, and the wait for the deploy starts again (`waitingSince`). `releaseView` (`run/release-view.ts`, exported from `index.ts`) derives the page's steps and
 writes nothing. A launch's push merges a `main` that moved first (a conflict stops it and leaves nothing half merged).
 One launch of a story runs at a time (`.automation/launch/<topic>--<slug>.lock`;
 a second work instance ends `held`), it waits while another story of the topic has a live run, and it stages only

@@ -14,17 +14,17 @@ import {
   branchProblem,
   haltLaunch,
   launch,
-  launchLockDir,
   launchPaths,
   launchTreeProblem,
   probeLaunches,
   readLaunch,
   refreshSite,
+  writeLaunch,
 } from './launch';
 import { acquire, release, storyRunLive } from './lock';
 import type { Mailer } from './mailer';
 import { type PublishDeps, clearTries, publishDue } from './publish-due';
-import { releaseHalt, releaseView } from './release-view';
+import { releaseHalt, releaseLockDir, releaseView } from './release-view';
 import { settleFinished } from './resume';
 import { committing } from './tick';
 
@@ -67,7 +67,7 @@ export async function releaseByPerson(
   if (storyRunLive(root, topic, storyId)) return refused('a run of this story is still going: wait for it to end');
   const tree = launchTreeProblem(topic, a, d.launch.git);
   if (tree) return refused(tree);
-  const lockDir = launchLockDir(topic, storyId, root).replace(/\.lock$/, '.release.lock');
+  const lockDir = releaseLockDir(topic, storyId, root);
   const got = acquire(lockDir, 'release', { now: d.now, staleMinutes: a.runs.lockStaleMinutes });
   if ('held' in got) return refused(`this release is still running (pid ${got.held.pid})`);
   try {
@@ -90,6 +90,7 @@ async function releaseLocked(
   const log = d.log ?? (() => {});
   const { git } = d.launch;
   const dir = runDir(topic, storyId, root);
+  const retriedAt = new Date(now()).toISOString();
   const { run } = committing(d.run, git, {
     root,
     enabled: a.git.commitOn === 'main',
@@ -163,6 +164,10 @@ async function releaseLocked(
     log(`pushed ${r.record?.pushed}`);
   }
 
+  // the record is this command's to finish from here, and the deploy gets its whole time from this try
+  const mine = readLaunch(topic, storyId, root);
+  if (mine) writeLaunch(root, { ...mine, byButton: true, waitingSince: new Date(now()).toISOString() });
+
   // 4. the video once its page is up, then each Short, one pass a minute
   // ponytail: a tick started by hand meanwhile runs the same steps beside this; share a lock if the tick is scheduled
   const deadline = now() + (a.launch.deployTimeoutMinutes + PUBLISH_MINUTES) * 60_000;
@@ -171,7 +176,7 @@ async function releaseLocked(
     if (branch) return halted(branch);
     let failed: string | null = null;
     try {
-      const pass = { now, run, mail: d.mail, env: d.env };
+      const pass = { now, run, mail: d.mail, env: d.env, retriedAt };
       const probed = await probeLaunches(a, root, { ...pass, fetchFn: d.fetchFn, only: { topic, storyId } });
       const due = await publishDue(a, root, { ...pass, stories: () => [[topic, storyId]] });
       for (const line of [...probed, ...due]) log(line);

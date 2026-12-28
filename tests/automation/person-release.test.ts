@@ -255,3 +255,107 @@ describe('releaseView', () => {
     expect([readFileSync(ledger, 'utf8'), files()]).toEqual(before);
   }, 120_000);
 });
+
+/** What a person meets after a release stopped: the button must be able to finish it. */
+describe('Try again', () => {
+  const fail = (s: Stage, ...f: NonNullable<ReturnType<typeof readFakeState>['fail']>) =>
+    writeFakeState(s.fake, { ...readFakeState(s.fake), fail: f });
+
+  it('a read-back that comes back pending is read again until it passes', async () => {
+    const c = scenario();
+    let armed = true;
+    const run: PersonReleaseDeps['run'] = (cli, args) => {
+      if (args[0] === 'verify' && armed) {
+        armed = false;
+        fail(c.s, { method: 'listCaptions', status: 503, reason: 'backendError', retryable: true, times: 1 });
+      }
+      return c.deps.run(cli, args);
+    };
+    expect(await c.release({}, { run })).toEqual({ outcome: 'done', why: null });
+    const reads = c.s.events().filter((e) => e.type === 'verified');
+    expect(reads.slice(-2).map((e) => e.result)).toEqual(['pending', 'passed']);
+  }, 300_000);
+
+  it('a go-live that failed for good is tried once more by each new click', async () => {
+    const c = scenario({ shorts: ['one'] });
+    const tries = () => c.order.filter((x) => x.startsWith('go-live')).length;
+    const forbidden = { method: 'updateVideo' as const, status: 403, reason: 'forbidden', retryable: false, times: 1 };
+    fail(c.s, forbidden);
+    expect((await c.release()).outcome).toBe('halted');
+    expect(tries()).toBe(1);
+    c.advance(1000);
+    // the same refusal again: one attempt, not three
+    fail(c.s, forbidden);
+    expect((await c.release()).outcome).toBe('halted');
+    expect(tries()).toBe(2);
+    c.advance(1000);
+    fail(c.s);
+    // now the Short is refused, after the video went through
+    let armed = true;
+    const run: PersonReleaseDeps['run'] = (cli, args) => {
+      if (args[0] === 'go-live' && args[2].endsWith('/one') && armed) {
+        armed = false;
+        fail(c.s, forbidden);
+      }
+      return c.deps.run(cli, args);
+    };
+    expect((await c.release({}, { run })).outcome).toBe('halted');
+    expect([c.live(), c.live('short:one')]).toEqual([true, false]);
+    c.advance(1000);
+    fail(c.s);
+    expect(await c.release()).toEqual({ outcome: 'done', why: null });
+    expect(c.live('short:one')).toBe(true);
+  }, 300_000);
+
+  it('the deploy gets its whole time again after a push that failed, and after each click', async () => {
+    const c = scenario();
+    c.page.up = false;
+    let down = true;
+    const git: PersonReleaseDeps['launch']['git'] = (args) => {
+      if (args[0] === 'push' && down) throw new Error('network down');
+      return c.deps.launch.git(args);
+    };
+    expect((await c.release({}, { launch: { ...c.deps.launch, git } })).why).toMatch(/network down/);
+    down = false;
+    let slept = 0;
+    const sleep = async (ms: number) => {
+      slept += ms;
+      await c.deps.sleep!(ms);
+    };
+    for (const click of ['the push goes through', 'another click']) {
+      c.advance(60 * 60_000);
+      slept = 0;
+      expect((await c.release({}, { sleep })).why).toMatch(/not live after 5 minutes/);
+      expect(slept, click).toBeGreaterThanOrEqual(5 * 60_000);
+    }
+  }, 300_000);
+
+  it('a release approved by email and taken over by the button stays its to finish', async () => {
+    const c = scenario({ shorts: ['one'] });
+    const { topic, story } = c.s.f;
+    const decide = ['--request', c.s.request, '--verdict', 'ok', '--by', 'Jon', '--via', 'email:<m>'];
+    await c.s.run('publish', ['decide', topic, story, ...decide]);
+    const run: PersonReleaseDeps['run'] = async (cli, args) => {
+      if (args[0] === 'go-live' && args[2].endsWith('/one')) throw new Error('killed');
+      return c.deps.run(cli, args);
+    };
+    expect((await c.release({}, { run })).outcome).toBe('halted');
+    expect(c.live()).toBe(true);
+    expect(c.view()).toMatchObject({ done: false, can: true });
+    expect(await c.release()).toEqual({ outcome: 'done', why: null });
+    expect(c.view()).toMatchObject({ done: true, can: 'released' });
+  }, 300_000);
+
+  it('the view says a release is running while its lock is held', async () => {
+    const c = scenario();
+    expect(c.view().running).toBe(false);
+    let during: boolean | null = null;
+    const sleep = async (ms: number) => {
+      during ??= c.view().running;
+      await c.deps.sleep!(ms);
+    };
+    c.page.up = false;
+    await c.release({}, { sleep });
+    expect([during, c.view().running]).toEqual([true, false]);
+  }, 300_000);
+});

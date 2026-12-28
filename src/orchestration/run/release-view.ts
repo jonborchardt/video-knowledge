@@ -6,7 +6,8 @@ import { MANIFEST_FILE, REVIEW_DIR, ROOT, readJson, scriptDir, shortOf } from '.
 import type { ReleaseManifest } from '../../shared/types';
 import { requestOf } from '../../modules/publishing';
 import { type Halt, RUN_DIR, readHalt } from './journal';
-import { announceProblem, launchStale, notVerified, readLaunch } from './launch';
+import { announceProblem, launchLockDir, launchStale, notVerified, readLaunch } from './launch';
+import { lockHeld } from './lock';
 import { releaseGroup } from './release';
 import { releaseOf } from './resume';
 
@@ -17,6 +18,7 @@ export interface ReleaseView {
   can: true | string; // may be started or resumed, or why not
   started: boolean; // a person's ok is recorded for this release
   done: boolean;
+  running: boolean; // the command holds its lock, whoever started it
   steps: { id: ReleaseStepId; label: string; done: boolean }[];
   stopped: string | null; // the halt's why, when started and not done
 }
@@ -27,6 +29,10 @@ export function releaseHalt(topic: string, storyId: string, root = ROOT): Halt |
   return h && ['launch', 'release'].includes(h.stage) ? h : null;
 }
 
+/** The release command's lock: one release of a story at a time. */
+export const releaseLockDir = (topic: string, storyId: string, root = ROOT) =>
+  launchLockDir(topic, storyId, root).replace(/\.lock$/, '.release.lock');
+
 export function releaseView(topic: string, storyId: string, root = ROOT): ReleaseView {
   const none = (can: string): ReleaseView => ({
     releaseSha: null,
@@ -34,6 +40,7 @@ export function releaseView(topic: string, storyId: string, root = ROOT): Releas
     can,
     started: false,
     done: false,
+    running: false,
     steps: [],
     stopped: null,
   });
@@ -46,7 +53,6 @@ export function releaseView(topic: string, storyId: string, root = ROOT): Releas
   const { live, url } = main.state;
   const events = main.out.events;
   const ok = events.findLast((e) => e.type === 'decided' && (e.verdict === 'ok' || e.verdict === 'schedule'));
-  const elsewhere = live && ok?.via?.channel !== 'review-page'; // released another way (an email, by hand)
   // before the video is public the decision must be on the release as it is now; after it, a Short's description gains
   // the video's link and the sha moves by itself
   const bound = decided && manifest && requestOf(main.ledger, decided.request!)?.release;
@@ -54,6 +60,9 @@ export function releaseView(topic: string, storyId: string, root = ROOT): Releas
 
   const last = readLaunch(topic, storyId, root);
   const rec = launchStale(last, decided) ? null : last;
+  // released another way (an email, by hand), and never taken over by the button
+  const elsewhere = live && ok?.via?.channel !== 'review-page' && !rec?.byButton;
+  const running = lockHeld(releaseLockDir(topic, storyId, root));
   const steps: ReleaseView['steps'] = [
     { id: 'approve', label: 'Approved', done: started },
     { id: 'deploy', label: 'Site deployed', done: !!rec?.pushed },
@@ -66,6 +75,7 @@ export function releaseView(topic: string, storyId: string, root = ROOT): Releas
   ];
   const done = elsewhere || steps.every((s) => s.done);
   const can = (): true | string => {
+    if (running) return 'this release is still running';
     if (elsewhere) return `live at ${url}`;
     if (done) return 'released';
     if (started) return true;
@@ -81,6 +91,7 @@ export function releaseView(topic: string, storyId: string, root = ROOT): Releas
     can: can(),
     started,
     done,
+    running,
     steps,
     stopped: started && !done ? (rec?.halt?.why ?? releaseHalt(topic, storyId, root)?.why ?? null) : null,
   };

@@ -157,7 +157,7 @@ describe('review package chapters', () => {
     expect(Buffer.byteLength(desc, 'utf8')).toBeLessThan(5000);
     expect(renderReadme(withCaptions, t, report)).toContain('captions.en.srt');
     expect(renderReadme(rel, t, cleared)).toMatch(/^# RELEASE BUILD/);
-    expect(renderReadme(rel, t, cleared)).toContain('**public**');
+    expect(renderReadme(rel, t, cleared)).not.toContain('**public**'); // nobody approved it yet
     expect(renderReadme(rel, t, cleared)).toContain('npm run publish -- approve');
     expect(renderReadme(rel, t, cleared)).not.toContain('production.json');
     expect(renderReadme(pkg, t, report)).toContain('npm run publish -- uploaded');
