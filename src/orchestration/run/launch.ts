@@ -80,6 +80,67 @@ export interface LaunchDeps {
   validate: () => { ok: boolean; output: string };
 }
 
+type Git = (args: string[]) => string;
+const tail = (s: string) => s.trim().split('\n').slice(-5).join(' | ');
+
+/** Why the checkout's branch may not take a release commit, or null: under `git.commitOn: main` it must be main. */
+export function branchProblem(a: Automation, git: Git): string | null {
+  if (a.git.commitOn !== 'main') return null;
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  return branch === 'main' ? null : `the checkout is on ${branch}, not main`;
+}
+
+/** Why this checkout may not release `topic` now, or null: the wrong branch, or an unrelated uncommitted file. A
+ *  fixture topic's leftover files may stand unstaged beside another topic's release, which never commits them. */
+export function launchTreeProblem(topic: string, a: Automation, git: Git): string | null {
+  const branch = branchProblem(a, git);
+  if (branch) return branch;
+  const owned = LAUNCH_PATHS(topic);
+  const leftover = (l: string) =>
+    /^[ ?]/.test(l) &&
+    !isFixtureTopic(topic) &&
+    isFixtureTopic(/^topics\/([^/]+)\//.exec(l.slice(3).trim())?.[1] ?? '');
+  // porcelain lines are "XY path": never trim the whole output (a leading space is the first line's status)
+  const unowned = git(['status', '--porcelain'])
+    .split('\n')
+    .filter((l) => l.trim() && !leftover(l))
+    .map((l) => l.slice(3).trim())
+    .filter((p) => !owned.some((o) => p === o || p.startsWith(`${o}/`)));
+  return unowned.length ? `the clone is dirty outside the launch's paths: ${unowned.slice(0, 5).join(', ')}` : null;
+}
+
+/** Brings origin's main in: a merge, never a rebase (it refuses a dirty tree and rewrites commits). A conflict is
+ *  aborted and thrown; a merge a person left unfinished is refused, never aborted. */
+function pullMain(git: Git): void {
+  const merging = () => {
+    try {
+      return !!git(['rev-parse', '-q', '--verify', 'MERGE_HEAD']).trim();
+    } catch {
+      return false;
+    }
+  };
+  if (merging()) throw new Error('a merge is in progress: finish or abort it first');
+  try {
+    git(['pull', '--no-rebase', '--no-edit', 'origin', 'main']);
+  } catch (e) {
+    if (!merging()) throw e;
+    const files = git(['diff', '--name-only', '--diff-filter=U']).trim().split('\n').join(', ');
+    git(['merge', '--abort']);
+    throw new Error(`merge conflict with origin main in ${files}: merge it by hand`, { cause: e });
+  }
+}
+
+/** Pushes `sha` to origin main; when main moved, merges it and pushes the merge once. Returns the sha pushed. */
+export function pushMain(git: Git, sha: string): string {
+  const push = (x: string) => (git(['push', 'origin', `${x}:refs/heads/main`]), x);
+  try {
+    return push(sha);
+  } catch {
+    pullMain(git);
+    return push(git(['rev-parse', 'HEAD']).trim());
+  }
+}
+
 /** No passing verification since the last publish. */
 const notVerified = (ev: PublishEvent[]) =>
   !ev
@@ -263,7 +324,6 @@ async function launchLocked(
   };
   haltLaunch(root, record, null);
   const save = () => writeLaunch(root, record);
-  const tail = (s: string) => s.trim().split('\n').slice(-5).join(' | ');
   const step = async (name: keyof LaunchRecord['steps'], fn: () => Promise<string | null> | string | null) => {
     if (record.steps[name]) return null;
     const why = await fn();
@@ -292,20 +352,13 @@ async function launchLocked(
     );
   if (!record.committed) {
     let why = await step('pulled', () => {
-      // porcelain lines are "XY path": never trim the whole output (a leading space is the first line's status)
-      const owned = LAUNCH_PATHS(topic);
-      const unowned = d
-        .git(['status', '--porcelain'])
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((l) => l.slice(3).trim())
-        .filter((p) => !owned.some((o) => p === o || p.startsWith(`${o}/`)));
-      if (unowned.length) return `the clone is dirty outside the launch's paths: ${unowned.slice(0, 5).join(', ')}`;
+      const tree = launchTreeProblem(topic, a, d.git);
+      if (tree) return tree;
       try {
-        d.git(['pull', '--ff-only']);
+        pullMain(d.git);
         return null;
       } catch (e) {
-        return `git pull --ff-only failed: ${tail((e as Error).message)}`;
+        return `git pull failed: ${tail((e as Error).message)}`;
       }
     });
     why ??= await step('seeded', () => cli('report', ['seed', topic]));
@@ -316,6 +369,7 @@ async function launchLocked(
       const v = d.validate();
       return v.ok ? null : `npm run validate failed: ${tail(v.output)}`;
     });
+    why ??= branchProblem(a, d.git); // the checks take minutes: a person may have switched branches meanwhile
     if (why) return fail(why);
     try {
       d.git(['add', '-A', '--', ...launchStaged(topic, storyId, root)]);
@@ -330,9 +384,10 @@ async function launchLocked(
     }
   }
   if (a.launch.push && !record.pushed) {
+    const branch = branchProblem(a, d.git);
+    if (branch) return fail(branch);
     try {
-      d.git(['push', 'origin', `${record.committed}:refs/heads/main`]);
-      record.pushed = record.committed;
+      record.committed = record.pushed = pushMain(d.git, record.committed);
       save();
     } catch (e) {
       return fail(`git push failed: ${tail((e as Error).message)}`);

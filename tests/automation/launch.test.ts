@@ -39,6 +39,7 @@ import {
   launchLockDir,
   launchPaths,
   launchProblem,
+  launchTreeProblem,
   launches,
   probeLaunches,
   readLaunch,
@@ -202,6 +203,22 @@ function clone(opts: { live?: boolean; fixture?: boolean; decided?: boolean } = 
   const commits = () => git('rev-list', '--count', 'main').trim();
   return { f, git, bare, ran, deps, originHead, commits };
 }
+
+/** Moves origin's main: another clone commits `file` and pushes it. */
+function moveOrigin(bare: string, file: string, text: string) {
+  const other = mkdtempSync(join(tmpdir(), 'vk-other-'));
+  bares.push(other);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: other, stdio: 'ignore' });
+  git('clone', '-q', bare, '.');
+  git('config', 'user.email', 'other@example.com');
+  git('config', 'user.name', 'other');
+  writeFileSync(join(other, file), text);
+  git('add', '--', file);
+  git('commit', '-q', '-m', `move ${file}`);
+  git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+}
+const filesOn = (bare: string) =>
+  execFileSync('git', ['ls-tree', '-r', 'main', '--name-only'], { cwd: bare, encoding: 'utf8' }).split('\n');
 
 /** A page that carries the video: the deploy is live. */
 const livePage = (async () => new Response('embed/vid00000000', { status: 200 })) as unknown as typeof fetch;
@@ -697,6 +714,96 @@ describe('launch', () => {
     expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.halt).toBeNull();
     expect(readHalt(runDir(c.f.topic, c.f.story, c.f.root))).toBeNull();
   }, 120_000);
+
+  describe('a main that moved, and a tree that is not clean', () => {
+    it('main moved before the launch: the local commits and the remote ones are merged and pushed', async () => {
+      const c = clone();
+      writeFileSync(join(c.f.root, 'local.txt'), 'local');
+      c.git('add', '--', 'local.txt');
+      c.git('commit', '-q', '-m', 'a story run');
+      moveOrigin(c.bare, 'remote.txt', 'remote');
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.halt?.why ?? null).toBeNull();
+      expect(r.outcome).toBe('done');
+      expect(c.originHead()).toBe(r.record!.pushed);
+      expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['local.txt', 'remote.txt']));
+    }, 120_000);
+
+    it('main moved during validate: the push merges once and lands', async () => {
+      const c = clone();
+      const deps = c.deps({
+        validate: () => {
+          moveOrigin(c.bare, 'remote.txt', 'remote');
+          return { ok: true, output: '' };
+        },
+      });
+      const r = await launch(c.f.topic, c.f.story, a, deps, c.f.root);
+      expect(r.halt?.why ?? null).toBeNull();
+      expect(r.outcome).toBe('done');
+      expect(c.originHead()).toBe(r.record!.pushed);
+      expect(r.record!.committed).toBe(r.record!.pushed);
+      expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['remote.txt', 'public-urls.json']));
+    }, 120_000);
+
+    it('a merge conflict halts git, leaves no merge in progress and pushes nothing', async () => {
+      const c = clone();
+      writeFileSync(join(c.f.root, 'same.txt'), 'local');
+      c.git('add', '--', 'same.txt');
+      c.git('commit', '-q', '-m', 'ours');
+      moveOrigin(c.bare, 'same.txt', 'remote');
+      const before = c.originHead();
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.outcome).toBe('halted');
+      expect(r.halt?.kind).toBe('git');
+      expect(r.halt?.why).toMatch(/conflict.*same\.txt/);
+      expect(existsSync(join(c.f.root, '.git', 'MERGE_HEAD'))).toBe(false);
+      expect(c.originHead()).toBe(before);
+    }, 120_000);
+
+    it("a person's own unfinished merge is refused, never aborted", async () => {
+      const c = clone();
+      c.git('checkout', '-q', '-b', 'side');
+      writeFileSync(join(c.f.root, 'side.txt'), 'side');
+      c.git('add', '--', 'side.txt');
+      c.git('commit', '-q', '-m', 'side');
+      c.git('checkout', '-q', 'main');
+      c.git('merge', '-q', '--no-ff', '--no-commit', 'side');
+      c.git('reset', '-q', '--', 'side.txt');
+      unlinkSync(join(c.f.root, 'side.txt'));
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.halt?.why).toMatch(/a merge is in progress/);
+      expect(existsSync(join(c.f.root, '.git', 'MERGE_HEAD'))).toBe(true);
+    }, 120_000);
+
+    it('leftover fixture files do not stop another topic and are not committed', async () => {
+      const c = clone();
+      const file = 'topics/test-fixture/x.json';
+      mkdirSync(join(c.f.root, 'topics', 'test-fixture'), { recursive: true });
+      writeFileSync(join(c.f.root, file), '1');
+      c.git('add', '--', file);
+      c.git('commit', '-q', '-m', 'the fixture');
+      writeFileSync(join(c.f.root, file), '2');
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.halt?.why ?? null).toBeNull();
+      expect(r.outcome).toBe('done');
+      expect(c.git('status', '--porcelain')).toContain(` M ${file}`);
+      expect(c.git('show', '--name-only', '--format=', 'HEAD')).not.toContain(file);
+      // the fixture's own launch is held to the same rule as any topic: another topic's file is not its own
+      writeFileSync(join(c.f.dir, 'publish.json'), '{}');
+      expect(launchTreeProblem('test-fixture', a, (args) => c.git(...args))).toMatch(/dirty outside/);
+    }, 120_000);
+
+    it('another branch, or any other unrelated file, refuses', () => {
+      const c = clone();
+      const git = (args: string[]) => c.git(...args);
+      expect(launchTreeProblem(c.f.topic, a, git)).toBeNull();
+      c.git('checkout', '-q', '-b', 'feat/x');
+      expect(launchTreeProblem(c.f.topic, a, git)).toMatch(/on feat\/x, not main/);
+      c.git('checkout', '-q', 'main');
+      writeFileSync(join(c.f.root, 'README.md'), 'x');
+      expect(launchTreeProblem(c.f.topic, a, git)).toMatch(/dirty outside the launch's paths: README.md/);
+    }, 120_000);
+  });
 
   describe('a release that already went live', () => {
     const approvalHalt = (at: string, kind: 'awaiting-person' | 'needs-person' = 'awaiting-person') => ({
