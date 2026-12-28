@@ -43,6 +43,7 @@ import {
   launches,
   probeLaunches,
   readLaunch,
+  refreshSite,
   writeLaunch as writeLaunchRecord,
 } from '../../src/orchestration/run/launch';
 import { MAX_TRIES } from '../../src/orchestration/run/publish-due';
@@ -802,6 +803,55 @@ describe('launch', () => {
       c.git('checkout', '-q', 'main');
       writeFileSync(join(c.f.root, 'README.md'), 'x');
       expect(launchTreeProblem(c.f.topic, a, git)).toMatch(/dirty outside the launch's paths: README.md/);
+    }, 120_000);
+  });
+
+  describe('refreshSite: the site once the video is public', () => {
+    const launched = async (opts: Parameters<typeof clone>[0] = {}) => {
+      const c = clone(opts);
+      expect((await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root)).outcome).toBe('done');
+      unlinkSync(join(c.f.root, 'brand-out.txt')); // the fake brand's file outside the launch paths
+      c.ran.length = 0;
+      return c;
+    };
+    // as the real brand: nothing outside the launch paths
+    const clean = (c: Awaited<ReturnType<typeof launched>>, status = 0) =>
+      c.deps({
+        run: (cli, args) => {
+          c.ran.push([cli, ...args].join(' '));
+          return { status: cli === 'build' ? status : 0, stdout: '', stderr: status ? 'the build broke' : '' };
+        },
+      });
+
+    it('waits until everything is live', async () => {
+      const c = await launched({ decided: true });
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toMatch(/not live/);
+      expect(c.ran).toEqual([]);
+    }, 120_000);
+
+    it('rebuilds, commits and pushes once', async () => {
+      const c = await launched();
+      const ledger = join(c.f.dir, 'publish.json');
+      writeFileSync(ledger, `${readFileSync(ledger, 'utf8')}\n`);
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
+      expect(c.ran).toEqual([`report seed ${c.f.topic}`, 'brand', 'build', 'links freeze']);
+      expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.refreshed).toBe(c.originHead());
+      expect(c.git('log', '-1', '--format=%s').trim()).toBe(`release(${c.f.topic}): ${c.f.story} is live`);
+      expect(c.git('status', '--porcelain')).toBe('');
+      const count = c.commits();
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
+      expect(c.ran).toHaveLength(4);
+      expect(c.commits()).toBe(count);
+    }, 120_000);
+
+    it('a failing build, or a checkout on another branch, reports why and pushes nothing', async () => {
+      const c = await launched();
+      const head = c.originHead();
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c, 1), c.f.root)).toMatch(/build.*the build broke/);
+      c.git('checkout', '-q', '-b', 'feat/x');
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toMatch(/on feat\/x, not main/);
+      expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.refreshed ?? null).toBeNull();
+      expect(c.originHead()).toBe(head);
     }, 120_000);
   });
 

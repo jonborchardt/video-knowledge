@@ -39,6 +39,8 @@ export interface LaunchRecord {
   /** How many ticks ran `social -- post` for it (a retryable failure is tried again, POST_ATTEMPTS times). */
   postAttempts?: number;
   emailed: boolean;
+  /** The sha pushed once everything was live (`refreshSite`): the page carries the publication. */
+  refreshed?: string | null;
   halt?: Halt | null;
 }
 /** How many ticks try the X post before a retryable failure becomes the person's (`step-failed`). */
@@ -142,7 +144,7 @@ export function pushMain(git: Git, sha: string): string {
 }
 
 /** No passing verification since the last publish. */
-const notVerified = (ev: PublishEvent[]) =>
+export const notVerified = (ev: PublishEvent[]) =>
   !ev
     .slice(ev.findLastIndex((e) => e.type === 'published'))
     .some((e) => e.type === 'verified' && e.result === 'passed');
@@ -181,10 +183,10 @@ export function announceProblem(topic: string, storyId: string, root = ROOT): st
   return null;
 }
 
-/** A finished launch record of an earlier decision on a video still private: a new `decided ok` (a withdrawn release
+/** A launch record, finished or not, of an earlier decision on a video still private: a new `decided ok` (a withdrawn release
  *  decided again, the same upload) rebuilds and deploys the page before the tick goes live on it. */
-function launchStale(rec: LaunchRecord | null, decided: PublishEvent | null): boolean {
-  return !!rec?.committed && !!decided && Date.parse(decided.at) > Date.parse(rec.startedAt);
+export function launchStale(rec: LaunchRecord | null, decided: PublishEvent | null): boolean {
+  return !!rec && !!decided && Date.parse(decided.at) > Date.parse(rec.startedAt);
 }
 
 /** What the launch commits: this story's folder, the topic's derived files beside it (the report, the public record,
@@ -229,7 +231,7 @@ export function launchJobs(a: Automation, root = ROOT): Job[] {
 const LAUNCH_HALTS: Halt['kind'][] = ['git', 'deploy-timeout'];
 /** The launch's halt, on the record and in the story's run folder (the board, the status rows and the halt mail
  *  read it there); cleared from both when the launch moves on. */
-function haltLaunch(root: string, rec: LaunchRecord, h: Halt | null): void {
+export function haltLaunch(root: string, rec: LaunchRecord, h: Halt | null): void {
   rec.halt = h;
   writeLaunch(root, rec);
   const dir = runDir(rec.topic, rec.storyId, root);
@@ -290,6 +292,68 @@ export async function launch(
   }
 }
 
+/** One CLI of the sequence: null when it passed, else why not. */
+const cliStep =
+  (d: Pick<LaunchDeps, 'run'>) =>
+  async (name: string, args: string[]): Promise<string | null> => {
+    const label = `npm run ${name} -- ${args.join(' ')}`;
+    try {
+      const r = await d.run(name, args);
+      return r.status === 0 ? null : `${label} failed (exit ${r.status}): ${tail(r.stderr || r.stdout)}`;
+    } catch (e) {
+      return `${label} did not start: ${tail((e as Error).message)}`;
+    }
+  };
+
+/** Commits what the launch owns (launchStaged), when anything changed; returns HEAD. An automated commit: no author line. */
+function commitRelease(
+  d: Pick<LaunchDeps, 'git'>,
+  topic: string,
+  storyId: string,
+  live: boolean,
+  root: string,
+): string {
+  d.git(['add', '-A', '--', ...launchStaged(topic, storyId, root)]);
+  if (d.git(['diff', '--cached', '--name-only']).trim())
+    d.git(['commit', '-q', '-m', `release(${topic}): ${storyId} is ${live ? 'live' : 'releasing'}`]);
+  return d.git(['rev-parse', 'HEAD']).trim();
+}
+
+/** After everything is live: report seed, brand, build, links freeze, one commit, one push, so the page carries the
+ *  publication date and the video's search data. Null when done, else why. No `validate`: the same code and content
+ *  passed it minutes earlier, and only the ledger and derived files changed since. */
+export async function refreshSite(
+  topic: string,
+  storyId: string,
+  a: Automation,
+  d: LaunchDeps,
+  root = ROOT,
+): Promise<string | null> {
+  const wait = announceProblem(topic, storyId, root);
+  if (wait) return wait;
+  const record = readLaunch(topic, storyId, root);
+  if (!record) return 'no launch record: npm run run -- launch';
+  if (record.refreshed) return null;
+  try {
+    const tree = launchTreeProblem(topic, a, d.git);
+    if (tree) return tree;
+    const cli = cliStep(d);
+    const why =
+      (await cli('report', ['seed', topic])) ??
+      (await cli('brand', [])) ??
+      (await cli('build', [])) ??
+      (await cli('links', ['freeze'])) ??
+      branchProblem(a, d.git);
+    if (why) return why;
+    const sha = commitRelease(d, topic, storyId, true, root);
+    record.refreshed = a.launch.push ? pushMain(d.git, sha) : sha;
+    writeLaunch(root, record);
+    return null;
+  } catch (e) {
+    return `the site update failed: ${tail((e as Error).message)}`;
+  }
+}
+
 async function launchLocked(
   topic: string,
   storyId: string,
@@ -332,15 +396,7 @@ async function launchLocked(
     save();
     return null;
   };
-  const cli = async (name: string, args: string[]): Promise<string | null> => {
-    const label = `npm run ${name} -- ${args.join(' ')}`;
-    try {
-      const r = await d.run(name, args);
-      return r.status === 0 ? null : `${label} failed (exit ${r.status}): ${tail(r.stderr || r.stdout)}`;
-    } catch (e) {
-      return `${label} did not start: ${tail((e as Error).message)}`;
-    }
-  };
+  const cli = cliStep(d);
   const fail = (why: string) =>
     halted(
       why,
@@ -372,12 +428,7 @@ async function launchLocked(
     why ??= branchProblem(a, d.git); // the checks take minutes: a person may have switched branches meanwhile
     if (why) return fail(why);
     try {
-      d.git(['add', '-A', '--', ...launchStaged(topic, storyId, root)]);
-      const staged = d.git(['diff', '--cached', '--name-only']).trim();
-      // an automated commit: no author line
-      if (staged)
-        d.git(['commit', '-q', '-m', `release(${topic}): ${storyId} is ${main.state.live ? 'live' : 'releasing'}`]);
-      record.committed = d.git(['rev-parse', 'HEAD']).trim();
+      record.committed = commitRelease(d, topic, storyId, main.state.live, root);
       save();
     } catch (e) {
       return fail(`git commit failed: ${tail((e as Error).message)}`);
