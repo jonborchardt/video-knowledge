@@ -8,6 +8,7 @@ import { dev } from 'astro';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { type Browser, chromium } from 'playwright';
+import { isFixtureTopic } from '../../config/site';
 import { ROOT, scriptDir, toJson } from '../../shared/io';
 import { Refusal } from '../../shared/refusal';
 import { ARTICLE_FILES } from './article';
@@ -27,6 +28,18 @@ interface PageIndex {
   tiles: { file: string; width: number; theme: 'light' | 'dark'; n: number }[];
 }
 
+/** Sets `FIXTURE_SITE=1` for a fixture topic, so the dev server it starts pages that topic (`siteTopicNames`), and
+ *  returns a function that puts the earlier value back. Nothing else (validate, the build) ever sees the variable. */
+export function fixtureSiteFor(topic: string): () => void {
+  if (!isFixtureTopic(topic)) return () => {};
+  const before = process.env.FIXTURE_SITE;
+  process.env.FIXTURE_SITE = '1';
+  return () => {
+    if (before === undefined) delete process.env.FIXTURE_SITE;
+    else process.env.FIXTURE_SITE = before;
+  };
+}
+
 /** Photographs the matter page at `path` for the article whose fingerprint is `key`. Returns the index it wrote. */
 export async function captureFrames(
   topic: string,
@@ -37,7 +50,14 @@ export async function captureFrames(
   const index = join(scriptDir(topic, storyId, root), ARTICLE_FILES.pageIndex);
   const dir = dirname(index);
   const base = `http://127.0.0.1:${opts.port}`;
-  const server = await dev({ root, server: { host: '127.0.0.1', port: opts.port }, logLevel: 'error' });
+  const restoreEnv = fixtureSiteFor(topic);
+  let server: Awaited<ReturnType<typeof dev>>;
+  try {
+    server = await dev({ root, server: { host: '127.0.0.1', port: opts.port }, logLevel: 'error' });
+  } catch (e) {
+    restoreEnv();
+    throw e;
+  }
   let browser: Browser | null = null;
   try {
     browser = await chromium.launch();
@@ -83,5 +103,6 @@ export async function captureFrames(
   } finally {
     await browser?.close();
     await server.stop();
+    restoreEnv();
   }
 }
