@@ -6,7 +6,7 @@
 // never stored: it is read from the configuration at render time. A passing suite never writes a verification, and a
 // verification never changes a flag: evidence is one act, enabling another. The evidence is bound to the integration:
 // each one names the kind of record (and the event) that proves it, and the verb refuses any other.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Automation } from '../../shared/automation';
 import { approverProblem } from '../../shared/approver';
@@ -36,6 +36,7 @@ export type EvidenceKind =
   | 'tick' // tick:<ISO>, a recorded tick
   | 'topic-run' // run:<run id>, a topic run's journal that finished
   | 'discovery' // discovery:<slot>, a discovery record
+  | 'audience' // audience:<YYYY-MM-DD>, a `## Pull <n>: <date> (YouTube Analytics API, ...)` section of docs/audience.md
   | 'question'; // qn-<id>, a mail question answered by the person and acknowledged by its consumer
 export interface Evidence {
   kind: EvidenceKind;
@@ -157,6 +158,13 @@ export const INTEGRATIONS: readonly Integration[] = [
     enabledBy: 'enabled.discovery',
     evidence: { kind: 'discovery', form: 'discovery:<slot>' },
   },
+  {
+    key: 'youtube-analytics',
+    name: 'YouTube Analytics pull (read-only)',
+    implemented: true,
+    enabledBy: null, // `npm run audience -- pull` is a hand verb
+    evidence: { kind: 'audience', form: 'audience:<pull date> (a report section from the API)' },
+  },
 ];
 
 export interface Verification {
@@ -235,7 +243,7 @@ export function evidenceProves(root: string, i: Integration, ref: string): boole
   const m = /^(\w[\w-]*):(.*)$/.exec(ref);
   if (!m) return null;
   const [, kind, rest] = m;
-  const known = ['ledger', 'scan', 'shadow', 'launch', 'social', 'tick', 'run', 'discovery', 'journal'];
+  const known = ['ledger', 'scan', 'shadow', 'launch', 'social', 'tick', 'run', 'discovery', 'journal', 'audience'];
   if (!known.includes(kind)) return null;
   switch (e.kind) {
     case 'ledger': {
@@ -290,6 +298,16 @@ export function evidenceProves(root: string, i: Integration, ref: string): boole
     }
     case 'discovery':
       return kind === 'discovery' && discoveryRecords(root).some((d) => d.slot === rest);
+    case 'audience': {
+      // the committed report's heading only (no number, no import of the audience module); a hand-read pull from
+      // Studio carries no "YouTube Analytics API" and never proves it
+      if (kind !== 'audience' || !/^\d{4}-\d{2}-\d{2}$/.test(rest)) return false;
+      const f = join(root, 'docs', 'audience.md');
+      return (
+        existsSync(f) &&
+        new RegExp(`^## Pull \\d+: ${rest} \\(YouTube Analytics API, `, 'm').test(readFileSync(f, 'utf8'))
+      );
+    }
     default:
       return false;
   }

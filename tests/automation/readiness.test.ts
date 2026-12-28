@@ -127,6 +127,7 @@ describe('INTEGRATIONS and readinessView', () => {
       'research-pipeline',
       'discovery',
       'mail-question',
+      'youtube-analytics',
     ])
       expect(keys).toContain(k);
     expect(INTEGRATIONS.find((i) => i.key === 'scheduled-tasks')!.implemented).toBe(false);
@@ -320,5 +321,41 @@ describe('mail-question evidence', () => {
     expect(() => verify(root, 'mail-question', { by: 'Jon', evidence: 'qn-ffffffffffff', now: NOW })).toThrow(
       /no such record/,
     );
+  });
+});
+
+describe('youtube-analytics evidence', () => {
+  const report = (root: string, body: string) => {
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'audience.md'), body);
+  };
+  it('is implemented and enabled by nothing (a hand verb)', () => {
+    const i = INTEGRATIONS.find((x) => x.key === 'youtube-analytics')!;
+    expect(i).toMatchObject({ implemented: true, enabledBy: null, evidence: { kind: 'audience' } });
+    expect(i.evidence.form).toMatch(/^audience:/);
+    expect(readinessView(fresh(), DEFAULTS).find((r) => r.key === 'youtube-analytics')!.enabled).toBeNull();
+  });
+  it('a report section from the API proves it; another date, a Studio pull, no report or another kind does not', () => {
+    const root = fresh();
+    const ev = (d: string) => ({ by: 'Jon', evidence: `audience:${d}`, now: NOW });
+    expect(() => verify(root, 'youtube-analytics', ev('2027-01-10'))).toThrow(/no such record/); // no docs/audience.md
+    report(
+      root,
+      '# Audience\n\n## Pull 1: 2026-11-07 (Studio Advanced mode, Content, 2026-10-23 to 2026-11-06)\n\n' +
+        '## Pull 2: 2027-01-10 (YouTube Analytics API, 2026-10-23 to 2027-01-07)\n',
+    );
+    expect(() => verify(root, 'youtube-analytics', ev('2026-11-07'))).toThrow(/no such record/); // hand-read
+    expect(() => verify(root, 'youtube-analytics', ev('2027-01-11'))).toThrow(/no such record/);
+    expect(() => verify(root, 'youtube-analytics', { by: 'Jon', evidence: 'scan:heat-pumps', now: NOW })).toThrow(
+      /does not prove youtube-analytics/,
+    );
+    expect(() => verify(root, 'maintenance-scan', ev('2027-01-10'))).toThrow(/does not prove maintenance-scan/);
+    expect(loadReadiness(root)).toEqual({});
+    expect(verify(root, 'youtube-analytics', ev('2027-01-10')).changed).toBe(true);
+    expect(loadReadiness(root)['youtube-analytics']).toEqual({
+      at: NOW.toISOString(),
+      by: 'Jon',
+      evidence: 'audience:2027-01-10',
+    });
   });
 });

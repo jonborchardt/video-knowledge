@@ -302,6 +302,19 @@ voice). `npm run publish -- show`
 (read-only) prints the state and the composed metadata. YouTube Studio is the fallback route; every hand step is
 recorded with `uploaded --id`, `scheduled --at`, `published`, `updated --fields`.
 
+### The audience pull (YouTube Analytics, read-only)
+
+The channel's numbers for every public output are pulled by hand, never by a run, and read by people only: they never
+reach the evidence, a script, a review, the picker or discovery (`src/modules/audience/README.md`). Once per
+commission: add the scope `https://www.googleapis.com/auth/yt-analytics.readonly` to the OAuth consent screen in the
+Google Cloud console, then `npm run audience -- auth [--commission <key>]` (a browser consent; it writes
+`analyticsRefreshToken` into the commission's OAuth client file under `.secrets/`). Then, whenever you want the
+numbers: `npm run audience -- pull [<topic> <story-id>]` (writes `docs/audience.json`; a failure changes nothing),
+`npm run audience -- report` (appends `## Pull <n>: <date> (YouTube Analytics API, <start> to <end>)` to
+`docs/audience.md`), and commit both files. The first time, check the views and watch time against YouTube Studio for
+the same range (Studio lags a day or two), then record it: `npm run run -- verified youtube-analytics --by "<your
+name>" --evidence audience:<date>`, `<date>` the one the new heading leads with (section 14).
+
 ## 12. Deployment, maintenance, corrections
 
 - **Launch** (external effect): on your `OK` (the video approved and decided, still private), or once a scheduled
@@ -385,8 +398,9 @@ npm run run -- verified <integration> --by "<your name>" --evidence <ref>
 `<integration>` is one of the keys below; `--evidence` must name a record of the kind that proves that integration (the
 evidence column): a ledger event of the named type (a reply decision carries `via: email` and a person's name), a
 `<Message-ID>` the outbox sent or the inbox applied, a scan, a shadow record with both verdicts, a live launch, a posted
-X record, a recorded tick, a finished topic run, a discovery slot. An automated actor, a dangling reference and a
-record of another kind are refused; nothing else is written, and no flag changes.
+X record, a recorded tick, a finished topic run, a discovery slot, a `docs/audience.md` section whose heading says
+`YouTube Analytics API` (`audience:<the date the heading leads with>`; the Studio pull never proves it). An automated
+actor, a dangling reference and a record of another kind are refused; nothing else is written, and no flag changes.
 
 | integration                 | implemented | enabled by            | evidence                                                           |
 | --------------------------- | ----------- | --------------------- | ------------------------------------------------------------------ |
@@ -404,6 +418,7 @@ record of another kind are refused; nothing else is written, and no flag changes
 | `scheduled-tasks`           | no (yours)  | none: your scheduler  | `tick:<ISO of a recorded tick>`                                    |
 | `research-pipeline`         | yes         | `enabled.research`    | `run:<run id>` (a finished topic run)                              |
 | `discovery`                 | yes         | `enabled.discovery`   | `discovery:<slot>`                                                 |
+| `youtube-analytics`         | yes         | none: a hand verb     | `audience:<date>` (a report section pulled from the API)           |
 
 The `verified` column is on `/admin#automation`, from `readiness.json`. An integration that is implemented and
 verified is still off until its flag is on; one that is enabled but never verified is running on faith, and the
