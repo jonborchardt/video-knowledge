@@ -127,7 +127,7 @@ export const serviceGroups: ServiceGroup[] = [
         primary: true,
         label: 'Speech resource',
         url: `https://portal.azure.com/#@${az.tenant}/resource/subscriptions/${az.subscription}/resourceGroups/${az.group}/providers/Microsoft.CognitiveServices/accounts/${az.account}/eventlogs`,
-        d: 'the release voice (video final): logs, usage',
+        d: 'the release voice (every new video): logs, usage',
       },
       { label: 'Azure portal', url: 'https://portal.azure.com/', d: 'billing, other resources' },
     ],

@@ -237,7 +237,8 @@ export function eventKey(e: PublishEvent): string | null {
     case 'uploaded':
       return `uploaded|${e.build}|${e.id}`;
     case 'approved':
-      return `approved|${e.build}|${e.title ?? ''}`; // the same build under a new title is a new decision
+      // the same build under a new title, or under a release request after an approval by hand, is a new decision
+      return `approved|${e.build}|${e.title ?? ''}|${e.via?.request ?? ''}`;
     case 'changes-requested':
       return `changes-requested|${e.build}|${sha(JSON.stringify(e.notes ?? []))}`;
     case 'scheduled':

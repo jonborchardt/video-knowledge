@@ -21,6 +21,7 @@ The modules and their rules: `src/modules/README.md`.
 | `run/runner.ts`, `steps.ts`, `agent.ts`, `roles.ts`, `guard.ts`, `proc.ts`                                                        | phase 0: the story runner, one step, `claude -p`, the role grants, the tree guard, process liveness and kill |
 | `run/journal.ts`, `lock.ts`, `status.ts`, `usage.ts`, `live.ts`                                                                   | the run's operational state and its read side (status rows, attempts, rollups, estimates, the live view)     |
 | `run/release.ts`, `requests.ts`, `replies.ts`, `inbox.ts`, `publish-due.ts`, `launch.ts`                                          | phases 2 and 3: the release loop, the mails, the reply grammar, the inbox, the due step, the launch          |
+| `run/person-release.ts`, `release-view.ts`                                                                                        | the one-button release: the command, and what the review page shows of it                                    |
 | `run/tick.ts`, `work.ts`, `pick.ts`, `schedule.ts`, `resume.ts`, `preflight.ts`, `notify.ts`, `mailer.ts`, `digest.ts`, `view.ts` | phase 1: the planes, and the `Mailer` seam to the mail module                                                |
 | `run/discovery.ts`, `discovery-state.ts`                                                                                          | phase 4                                                                                                      |
 | `run/topic-runner.ts`                                                                                                             | phase 5                                                                                                      |
@@ -107,11 +108,20 @@ like the go-live), then `publish go-live` by the deciding person `via tick:<requ
 (a final failure or a refusal halts `step-failed` at once, a retryable one after `MAX_TRIES` ticks since the
 decision; a person's hand go-live clears it), then the X post by policy and the launch mail from `requests.ts`
 `renderLaunched`, both only once `announceProblem` is null: the video verified since its publish and every uploaded
-Short live. A finished launch older than a new `decided ok` on the still-private video (`launchStale`) runs again
+Short live. A launch record, finished or not, older than a new `decided ok` on the still-private video (`launchStale`) runs again
 and its own earlier halt is moot; a record whose release was withdrawn (approved, no longer decided) waits for a
 decision. `settleFinished` (`resume.ts`, the tick and `npm run run -- settle`) clears an `awaiting-person` halt older
 than the publication or the `decided ok`, never the article pass's (stage `article`); a fixture pushes `fixture/<run id>` and probes the production host negatively and the preview host
-positively). `npm run run -- launch` is the hand verb. One launch of a story runs at a time (`.automation/launch/<topic>--<slug>.lock`;
+positively). `npm run run -- launch` is the hand verb.
+`npm run run -- release <topic> <story-id> --release <releaseSha> --by "<name>"` (`run/person-release.ts`, started by the review page's
+**Approve and publish**) runs the whole of it in one process under a person's name, once every output is uploaded privately: the request,
+`publish decide` with `--via review-page`, `launch`, then `probeLaunches` and `publishDue` until the video and every
+Short are live, then `refreshSite` (one more commit and push, so the site shows what is live). It is not a second state
+machine: it calls the same functions the planes call, stops on their halts and resumes from the ledgers and the launch
+record when run again. Each run is a person's new try: a final failure recorded before it is attempted once more
+(`retriedAt`), the counted tries start over, and the wait for the deploy starts again (`waitingSince`). `releaseView` (`run/release-view.ts`, exported from `index.ts`) derives the page's steps and
+writes nothing. A push merges a `main` that moved first (a conflict stops it and leaves nothing half merged) and validates the merge before pushing it.
+One launch of a story runs at a time (`.automation/launch/<topic>--<slug>.lock`;
 a second work instance ends `held`), it waits while another story of the topic has a live run, and it stages only
 the story's folder, the topic's top-level files and the site outputs. The tick's publication steps each run on their
 own (one that throws is an action line, the pass goes on); a reply whose `decide` fails leaves the message for the

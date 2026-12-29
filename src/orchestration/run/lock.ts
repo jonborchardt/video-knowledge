@@ -45,6 +45,12 @@ const live = (l: Lock, alive?: Alive, startTime?: StartTime): boolean =>
 
 export const readLock = (dir: string): Lock | null => readJson<Lock>(join(dir, LOCK));
 
+/** Whether a live process holds the lock in `dir` now. */
+export const lockHeld = (dir: string): boolean => {
+  const l = readLock(dir);
+  return !!l && live(l);
+};
+
 /** Takes the lock for `command`, or reports the live lock that holds it. A lock whose pid is dead is taken over. */
 export function acquire(
   dir: string,

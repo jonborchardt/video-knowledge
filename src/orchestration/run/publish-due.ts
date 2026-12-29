@@ -7,7 +7,7 @@
 // Nothing here retries forever: a sync, a verification read or a Short's go-live that keeps failing is tried
 // MAX_TRIES times (counted under the story's run folder, since the ledger keeps one copy of an identical event),
 // then the story halts `step-failed` once, so the halt mail and `status` name it.
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Automation } from '../../shared/automation';
 import { MANIFEST_FILE, REVIEW_DIR, ROOT, readJson, scriptDir, topicsDir, writeJsonAtomic } from '../../shared/io';
@@ -22,6 +22,10 @@ import { sendReleaseRequest } from './requests';
 /** How many times a failing publication step (a sync, a verification read, a Short's go-live) is tried before the
  *  story halts for a person. */
 export const MAX_TRIES = 3;
+/** How many reads a verification may come back pending before it is a person's. */
+const MAX_PENDING = 30;
+/** Whether a recorded failure is older than the person's new try, which is there to attempt it again. */
+export const beforeTry = (e: { at: string }, retriedAt?: string): boolean => !!retriedAt && e.at < retriedAt;
 /** Under the story's run folder: the tries of each step since its marker (the publish, the schedule, the decision).
  *  The ledger keeps one copy of an identical event, so repeats are counted here. */
 export const RETRIES_FILE = 'retries.json';
@@ -41,6 +45,9 @@ export function countTry(dir: string, key: string, since: string): number {
   return tries;
 }
 
+/** Forgets every count: a person asked for the steps to be tried again. */
+export const clearTries = (dir: string): void => rmSync(retriesPath(dir), { force: true });
+
 export interface PublishDeps {
   now?: () => number;
   run: (cli: string, args: string[]) => Promise<CliResult> | CliResult;
@@ -48,6 +55,7 @@ export interface PublishDeps {
   env?: NodeJS.ProcessEnv;
   /** Every story with a ledger, as [topic, storyId]; the default scans the topics. */
   stories?: () => [string, string][];
+  retriedAt?: string; // as ProbeDeps': a final failure from before a person's new try is attempted once more
   alive?: (pid: number) => boolean; // tests inject; a live run's story is left for the next tick
 }
 
@@ -133,17 +141,20 @@ export async function publishDue(a: Automation, root = ROOT, d: PublishDeps): Pr
         const o = openOutput(topic, storyId, { root, output: id });
         const published = o.out.events.findLastIndex((e) => e.type === 'published');
         const reads = o.out.events.slice(published).filter((e) => e.type === 'verified');
-        if (reads.length && reads.at(-1)!.result !== 'failed') continue;
+        const last = reads.at(-1)?.result;
+        if (last === 'passed') continue;
         const since = o.out.events[published]?.at ?? '';
-        const key = `verify|${id}`;
+        // pending is YouTube still processing, or a read that did not connect: given longer than a failure
+        const pending = last === 'pending';
+        const key = `${pending ? 'pending' : 'verify'}|${id}`;
         const done = triesOf(dir(), key, since);
-        if (done < MAX_TRIES) {
+        if (done < (pending ? MAX_PENDING : MAX_TRIES)) {
           const r = await run('publish', ['verify', topic, cliStory, '--by', readBack]);
           actions.push(`${id === main.id ? tag : `${topic}/${cliStory}`}: verify (${r.status})`);
           countTry(dir(), key, since);
         } else
           haltOnce(
-            `${id}: the verification keeps failing after ${done} reads since the publish`,
+            `${id}: the verification ${pending ? 'is still pending' : 'keeps failing'} after ${done} reads since the publish`,
             `compare what YouTube holds with the package (npm run publish -- verify ${topic} ${cliStory}) and fix it`,
           );
       }
@@ -161,14 +172,14 @@ export async function publishDue(a: Automation, root = ROOT, d: PublishDeps): Pr
         const goLiveFix = `fix it, then npm run publish -- go-live ${topic} ${shortStory} --by "<name>"`;
         if (s.state.live) {
           // a live Short whose description is behind: pushed once, then read back
-          if (s.state.status === 'metadata-behind' && !s.state.failed) {
+          if (s.state.status === 'metadata-behind' && (!s.state.failed || beforeTry(s.state.failed, d.retriedAt))) {
             const r = await run('publish', ['push', topic, shortStory, '--by', by]);
             actions.push(`${shortTag}: push (${r.status})`);
             if (r.status === 0) await run('publish', ['verify', topic, shortStory, '--by', readBack]);
           }
           continue;
         }
-        if (s.state.failed && !s.state.failed.retryable) {
+        if (s.state.failed && !s.state.failed.retryable && !beforeTry(s.state.failed, d.retriedAt)) {
           // a person's: said once, so the halt mail carries it
           haltOnce(`${id}: ${s.state.failed.step} failed: ${s.state.failed.error}`, goLiveFix);
           continue;
@@ -224,7 +235,7 @@ export async function publishDue(a: Automation, root = ROOT, d: PublishDeps): Pr
           why: `the release request ${latest.request} expired twice without a decision`,
           unblock: {
             kind: 'decide',
-            text: `approve each output on the review page, or npm run publish -- request ${topic} ${storyId} --channel email --renew for a fresh request`,
+            text: `press Approve and publish on the review page, or npm run publish -- request ${topic} ${storyId} --channel email --renew for a fresh request`,
           },
           at: new Date(now()).toISOString(),
           runId: 'tick',

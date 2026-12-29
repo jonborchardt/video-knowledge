@@ -33,8 +33,8 @@ const flow: Step[] = [
     you: true,
     t: 'Approve or reject proposals (reply or admin)',
     d: [
-      'one batch mail a week: APPROVE <slug>, REJECT <slug>: <why>,',
-      'APPROVE ALL; or npm run topics -- approve|reject;',
+      'one batch mail a week: APPROVE <slug>, APPROVE ALL,',
+      'REJECT <slug>: <why>; or topics -- approve|reject;',
       'by hand still: videos.txt and a queue file for the watcher',
     ],
   },
@@ -108,8 +108,12 @@ const flow: Step[] = [
     d: ['storyboard.md; graphics.md per bespoke', 'scene, visual-review.md, render check;', 'lock writes release.json'],
   },
   {
-    t: 'Draft video',
-    d: ['video init, music cues; spike: edge voice,', 'Remotion render, mix, QA (fit guard)'],
+    t: 'Video',
+    d: [
+      'video init, music cues; spike: the release',
+      'voice (Azure; a fixture uses edge),',
+      'Remotion render, mix, QA (fit guard)',
+    ],
   },
   {
     t: 'Article',
@@ -122,31 +126,28 @@ const flow: Step[] = [
   },
   {
     you: true,
-    t: 'Watch it: the draft email or the review page',
+    t: 'Watch the draft (older Edge draft or fixture only)',
     d: [
-      'the runner uploads the draft privately and',
-      'emails you (review.draft: person or shadow);',
-      'reply OK or CHANGES:, or decide on the page;',
-      'or an agent, by policy (agent: it accepts or',
-      'sends it back with notes, two rounds, then you)',
+      'a new video skips this and the voice redo: it already',
+      'has the release voice. The runner uploads the draft',
+      'privately and emails you: OK, CHANGES:, or decide on',
+      'the page; or an agent, by policy (review.draft: agent)',
     ],
   },
   {
-    t: 'Voice redo (video final)',
+    t: 'Voice redo (video final, those drafts only)',
     d: [
-      'the same words in the Azure neural voice,',
-      'timeline, render, QA again; the release',
-      'package: real title, no private banner;',
-      'the board also names it (look-stale) for',
-      'a build drawn with an older kit or theme',
+      'the same words in the Azure voice: timeline, render,',
+      'QA, the release package; the board also names it',
+      '(look-stale) for a build with an older kit or theme',
     ],
   },
   {
-    t: 'Choose the calls to action',
+    t: 'Choose the calls to action (optional, by hand)',
     d: [
-      'cta.md agent: one primary, at most two',
-      'secondaries, checked by cta.ts; package',
-      'writes them into the description',
+      'hand cta.md to an agent: one primary, at most two',
+      'secondaries, checked by links -- cta; then package again;',
+      'no run does it: without one, the link is the matter page',
     ],
   },
   {
@@ -154,9 +155,9 @@ const flow: Step[] = [
     t: 'Approve any paid link',
     d: [
       'a commercial entry in cta.json needs its',
-      'disclosure and your approvedBy: PAID OK (1, 3)',
-      'in the release reply, or links -- cta approve;',
-      'never the primary over a tool',
+      'disclosure and your approvedBy: links -- cta approve',
+      'before you press the button (it approves no paid',
+      'link), or PAID OK (1, 3) in the release reply',
     ],
   },
   {
@@ -180,49 +181,49 @@ const flow: Step[] = [
     d: [
       'the same loop in portrait (1080x1920),',
       'hook, finding, close, planned to 60 s at most;',
-      'draft, voice redo, release package',
+      'the release voice, the release package',
     ],
   },
   {
     t: 'Upload, push, verify, request',
     d: [
-      'the runner: each output private with its',
-      'thumbnail and captions, verified; the',
-      'release manifest; one email asks for approval',
+      'the runner (run -- story; after a /produce session,',
+      'start it): each output private with thumbnail and',
+      'captions, verified; the release manifest; one email',
     ],
   },
   {
     you: true,
-    t: 'Approve the release: the email or the review page',
-    d: [
-      'the whole publication in one email (every',
-      'private link, the article, the URLs, paid',
-      'links numbered); reply OK, OK at <when>,',
-      'CHANGES:, PAID OK; binds the manifest sha',
-    ],
-  },
-  {
-    you: true,
-    t: 'Or upload in YouTube Studio',
+    t: 'Or upload in YouTube Studio (fallback)',
     d: [
       'when the API keeps it private: upload the',
       'review mp4, record it (uploaded --id <id>',
-      '--captions), approve it (--checked <n>)',
+      '--captions); then the button approves it',
     ],
   },
   {
-    t: 'Decide (publish decide, the tick)',
+    you: true,
+    t: 'Approve and publish (the review page button)',
     d: [
-      'your reply approves every output; OK leaves',
+      'on main: one click approves the video, its Shorts and its',
+      'page and runs the steps below (npm run run -- release);',
+      'or send it back with notes; or reply to the email: OK,',
+      'OK at <when>, CHANGES: (then the tick and work plane run)',
+    ],
+  },
+  {
+    t: 'Decide (the release command, or the tick)',
+    d: [
+      'your click or reply approves every output; OK leaves',
       'the video private (the page goes up first);',
       'OK at <when> hands YouTube the time;',
       'or you: go-live / scheduled by hand',
     ],
   },
   {
-    t: 'Deploy the page (the launch job)',
+    t: 'Deploy the page (the release command)',
     d: [
-      'the work plane, on the decision (or once a',
+      'or the work plane, on the decision (or once a',
       'scheduled video is live): report -- seed,',
       'brand, build, links freeze, validate, commit,',
       'push; resumable; the page embeds the video',
@@ -231,19 +232,28 @@ const flow: Step[] = [
   {
     t: 'Go live, then the Shorts',
     d: [
-      'the tick probes the deploy (links -- live:',
-      'the page carries the video); confirmed,',
-      'go-live under your decision, verify; the',
-      'Shorts follow in order, pushed and verified',
+      'the release command (or the tick) probes the deploy;',
+      'once the page carries the video: go-live under your',
+      'decision, verify; the Shorts follow in order,',
+      'pushed and verified',
     ],
   },
   {
     t: 'Post on X',
     d: [
-      'the tick, once the video is verified and',
-      'every Short is live, when enabled.social is on and',
-      'the institution has an X account and keys: social -- post, once;',
-      'else "not configured" in the launch mail',
+      'the release command (or the tick), once the video is',
+      'verified and every Short is live: when enabled.social is',
+      'on and the institution has X keys, social -- post, once;',
+      'then the launch mail (it says when X is not configured)',
+    ],
+  },
+  {
+    t: 'Update the site (the release command)',
+    d: [
+      'seed, brand, build, freeze, commit, push once more, so',
+      'the page carries the publication; the review page says',
+      'Released. If any step stopped, it says why: Try again',
+      'resumes. The email route ends at the launch mail',
     ],
   },
   {
@@ -259,11 +269,10 @@ const flow: Step[] = [
   {
     t: 'Scan for new evidence (monthly)',
     d: [
-      'npm run run -- maintain, or work by hand (enabled.maintenance): a',
-      'new-sources.md agent per public topic, record-',
-      'sources, evidence -- scanned, report, a note per',
-      'revised finding, stories; a live video that',
-      'cites a revised finding: you decide its note',
+      'npm run run -- maintain (or work, enabled.maintenance): a',
+      'new-sources.md agent, record-sources, report, a note',
+      'per revised finding, stories; a live video that cites a',
+      'revised finding halts: you decide its response',
     ],
   },
   {
@@ -287,21 +296,22 @@ const flow: Step[] = [
   },
 ];
 const W = 330,
-  H = 80,
-  ROW = 104,
+  H = 96, // a title and at most four lines
+  ROW = 120,
   TOP = 40,
   LOOP = 14;
 const xOf = (you?: boolean) => (you ? 40 : 430);
 const yOf = (i: number) => TOP + i * ROW;
 const mid = (you?: boolean) => xOf(you) + W / 2;
-const back = flow.findIndex((s) => s.t.startsWith('Watch'));
+// the steps where a person may send the video back to the script
+const back = ['Watch the draft', 'Approve and publish'].map((t) => flow.findIndex((s) => s.t.startsWith(t)));
 const to = flow.findIndex((s) => s.t === 'Script');
 const edges = flow.slice(1).map((s, i) => {
   const a = flow[i],
     y1 = yOf(i) + H,
     y2 = yOf(i + 1),
     m = (y1 + y2) / 2;
-  return { d: `M${mid(a.you)} ${y1} V${m} H${mid(s.you)} V${y2 - 2}`, label: i === back ? 'accept the draft' : '' };
+  return { d: `M${mid(a.you)} ${y1} V${m} H${mid(s.you)} V${y2 - 2}`, label: i === back[0] ? 'accept the draft' : '' };
 });
 const tabs = [
   { id: 'board', label: 'Board' },
@@ -424,7 +434,7 @@ const fig = { width: 780, height: yOf(flow.length) };
   </section>
 
   <section id="path" class="mt-6" aria-labelledby="path-h">
-    <h2 id="path-h" class="text-title font-semibold">Your path: one story, found to posted</h2>
+    <h2 id="path-h" class="text-title font-semibold">Your path: one story, found to published</h2>
     <PathDiagram />
   </section>
 
@@ -458,10 +468,15 @@ const fig = { width: 780, height: yOf(flow.length) };
       </g>
       <g style="fill: none; stroke: var(--muted-foreground); stroke-width: 1.5">
         {edges.map((e) => <path d={e.d} marker-end="url(#arrow)" />)}
-        <path
-          d={`M${xOf(true)} ${yOf(back) + H / 2} H${LOOP} V${yOf(to) + H / 2} H${xOf(false) - 2}`}
-          stroke-dasharray="5 4"
-          marker-end="url(#arrow)"></path>
+        {
+          back.map((b) => (
+            <path
+              d={`M${xOf(true)} ${yOf(b) + H / 2} H${LOOP} V${yOf(to) + H / 2} H${xOf(false) - 2}`}
+              stroke-dasharray="5 4"
+              marker-end="url(#arrow)"
+            />
+          ))
+        }
       </g>
       {
         flow.map((s, i) => (

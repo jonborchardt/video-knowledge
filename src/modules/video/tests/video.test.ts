@@ -613,6 +613,31 @@ describe('render config draft and render check', () => {
     expect(config.chapters?.sc01).toBe('The question'); // what a viewer reads, never the section's internal name
   });
 
+  it('a new video is narrated in the release voice, a fixture in the draft voice', () => {
+    const { storyboard, script } = withDiagram();
+    expect(draftRenderConfig(storyboard, script).config.voice).toEqual({
+      provider: 'azure',
+      voice: 'en-US-AndrewMultilingualNeural',
+      rate: '+0%',
+    });
+    expect(draftRenderConfig(storyboard, script, undefined, 'edge').config.voice.provider).toBe('edge');
+  });
+
+  it('initVideo gives a fixture topic the draft voice', () => {
+    const root = mkdtempSync(join(tmpdir(), 'vk-init-fx-'));
+    try {
+      const { storyboard, script } = withDiagram();
+      const dir = scriptDir('test-fixture', script.story, root);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'storyboard.json'), JSON.stringify(storyboard));
+      writeFileSync(join(dir, 'script.json'), JSON.stringify(script));
+      initVideo('test-fixture', script.story, { root });
+      expect(JSON.parse(readFileSync(join(dir, 'video', 'render.json'), 'utf8')).voice.provider).toBe('edge');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('initVideo writes a draft once and keeps it unless forced', () => {
     const root = mkdtempSync(join(tmpdir(), 'vk-init-'));
     try {

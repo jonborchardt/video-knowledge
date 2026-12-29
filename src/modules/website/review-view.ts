@@ -106,6 +106,24 @@ const statusOf = (topic: string, storyId: string, root: string): OutputStatus | 
     ? (ledgerOf(topic, storyId, root)?.state.status ?? 'not-uploaded')
     : 'not-packaged';
 
+/** What a person ticks before a release: the video's items, then what each Short in it asks beyond them, by its title. */
+export function releaseChecklist(topic: string, storyId: string, outputs: string[], root = ROOT): string[] {
+  const text = (s: string) => s.replace(/^- \[ \] /, '');
+  const video = (packageOf(scriptDir(topic, storyId, root))?.checklist ?? []).map(text);
+  const shorts = outputs
+    .filter((id) => id.startsWith('short:'))
+    .map((id) => packageOf(scriptDir(topic, shortId(storyId, id.slice('short:'.length)), root)));
+  return [
+    ...video,
+    ...shorts.flatMap((p) =>
+      (p?.checklist ?? [])
+        .map(text)
+        .filter((x) => !video.includes(x))
+        .map((x) => `${p!.title.replace(/\.$/, '')}: ${x}`),
+    ),
+  ];
+}
+
 /** Groups the output's events by the build they are about: an event without a build belongs to the upload it names. */
 function historyOf(events: PublishEvent[], current: string | null): ReviewView['history'] {
   const byId = new Map<string, string>();

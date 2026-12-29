@@ -208,8 +208,8 @@ const b = a.agents.budgetUsd;
         {view.requests.map((r) => (
           <li>
             {r.topic} / {r.storyId}: {r.request}, sent {r.at} ({r.ageHours.toFixed(1)} h ago), expires {r.expiresAt};
-            reply OK, OK at &lt;when&gt; or CHANGES: to its mail (publish decide), or approve each output on the review
-            page
+            press Approve and publish on its review page, or reply OK, OK at &lt;when&gt; or CHANGES: to its mail
+            (publish decide)
           </li>
         ))}
       </ul>
@@ -255,8 +255,8 @@ const b = a.agents.budgetUsd;
   {
     view.launches.length === 0 ? (
       <p class={`mt-1 ${small}`}>
-        None yet: a launch job runs on a person's OK (the page before the video), or once a scheduled or hand-published
-        release group is live and verified.
+        None yet: a launch runs inside Approve and publish, on a person's emailed OK (the page before the video), or
+        once a scheduled or hand-published release group is live and verified.
       </p>
     ) : (
       <ul class={`mt-1 list-disc pl-5 ${small}`}>

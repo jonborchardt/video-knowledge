@@ -39,9 +39,11 @@ import {
   launchLockDir,
   launchPaths,
   launchProblem,
+  launchTreeProblem,
   launches,
   probeLaunches,
   readLaunch,
+  refreshSite,
   writeLaunch as writeLaunchRecord,
 } from '../../src/orchestration/run/launch';
 import { MAX_TRIES } from '../../src/orchestration/run/publish-due';
@@ -202,6 +204,22 @@ function clone(opts: { live?: boolean; fixture?: boolean; decided?: boolean } = 
   const commits = () => git('rev-list', '--count', 'main').trim();
   return { f, git, bare, ran, deps, originHead, commits };
 }
+
+/** Moves origin's main: another clone commits `file` and pushes it. */
+function moveOrigin(bare: string, file: string, text: string) {
+  const other = mkdtempSync(join(tmpdir(), 'vk-other-'));
+  bares.push(other);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: other, stdio: 'ignore' });
+  git('clone', '-q', bare, '.');
+  git('config', 'user.email', 'other@example.com');
+  git('config', 'user.name', 'other');
+  writeFileSync(join(other, file), text);
+  git('add', '--', file);
+  git('commit', '-q', '-m', `move ${file}`);
+  git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+}
+const filesOn = (bare: string) =>
+  execFileSync('git', ['ls-tree', '-r', 'main', '--name-only'], { cwd: bare, encoding: 'utf8' }).split('\n');
 
 /** A page that carries the video: the deploy is live. */
 const livePage = (async () => new Response('embed/vid00000000', { status: 200 })) as unknown as typeof fetch;
@@ -697,6 +715,201 @@ describe('launch', () => {
     expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.halt).toBeNull();
     expect(readHalt(runDir(c.f.topic, c.f.story, c.f.root))).toBeNull();
   }, 120_000);
+
+  describe('a main that moved, and a tree that is not clean', () => {
+    it('main moved before the launch: the local commits and the remote ones are merged and pushed', async () => {
+      const c = clone();
+      writeFileSync(join(c.f.root, 'local.txt'), 'local');
+      c.git('add', '--', 'local.txt');
+      c.git('commit', '-q', '-m', 'a story run');
+      moveOrigin(c.bare, 'remote.txt', 'remote');
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.halt?.why ?? null).toBeNull();
+      expect(r.outcome).toBe('done');
+      expect(c.originHead()).toBe(r.record!.pushed);
+      expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['local.txt', 'remote.txt']));
+    }, 120_000);
+
+    it('main moved during validate: the push merges once, checks the merge and lands', async () => {
+      const c = clone();
+      let checks = 0;
+      const deps = c.deps({
+        validate: () => {
+          if (++checks === 1) moveOrigin(c.bare, 'remote.txt', 'remote');
+          return { ok: true, output: '' };
+        },
+      });
+      const r = await launch(c.f.topic, c.f.story, a, deps, c.f.root);
+      expect(r.halt?.why ?? null).toBeNull();
+      expect(r.outcome).toBe('done');
+      expect(c.originHead()).toBe(r.record!.pushed);
+      expect(r.record!.committed).toBe(r.record!.pushed);
+      expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['remote.txt', 'public-urls.json']));
+      expect(checks).toBe(2);
+    }, 120_000);
+
+    it('a push that failed, resumed after main moved: a merge that fails the checks is never pushed', async () => {
+      const c = clone();
+      let offline = true;
+      let ok = true;
+      const deps = c.deps({
+        git: (args: string[]) => {
+          if (offline && args[0] === 'push') throw new Error('no network');
+          return c.git(...args);
+        },
+        validate: () => ({ ok, output: 'two changes that only fail together' }),
+      });
+      expect((await launch(c.f.topic, c.f.story, a, deps, c.f.root)).outcome).toBe('halted');
+      offline = false;
+      ok = false;
+      moveOrigin(c.bare, 'remote.txt', 'remote');
+      const before = c.originHead();
+      const r = await launch(c.f.topic, c.f.story, a, deps, c.f.root);
+      expect(r.outcome).toBe('halted');
+      expect(r.halt?.why).toMatch(/validate failed.*only fail together/);
+      expect(c.originHead()).toBe(before);
+      ok = true;
+      expect((await launch(c.f.topic, c.f.story, a, deps, c.f.root)).outcome).toBe('done');
+      expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['remote.txt', 'public-urls.json']));
+    }, 120_000);
+
+    it('a merge conflict halts git, leaves no merge in progress and pushes nothing', async () => {
+      const c = clone();
+      writeFileSync(join(c.f.root, 'same.txt'), 'local');
+      c.git('add', '--', 'same.txt');
+      c.git('commit', '-q', '-m', 'ours');
+      moveOrigin(c.bare, 'same.txt', 'remote');
+      const before = c.originHead();
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.outcome).toBe('halted');
+      expect(r.halt?.kind).toBe('git');
+      expect(r.halt?.why).toMatch(/conflict.*same\.txt/);
+      expect(existsSync(join(c.f.root, '.git', 'MERGE_HEAD'))).toBe(false);
+      expect(c.originHead()).toBe(before);
+    }, 120_000);
+
+    it("a person's own unfinished merge is refused, never aborted", async () => {
+      const c = clone();
+      c.git('checkout', '-q', '-b', 'side');
+      writeFileSync(join(c.f.root, 'side.txt'), 'side');
+      c.git('add', '--', 'side.txt');
+      c.git('commit', '-q', '-m', 'side');
+      c.git('checkout', '-q', 'main');
+      c.git('merge', '-q', '--no-ff', '--no-commit', 'side');
+      c.git('reset', '-q', '--', 'side.txt');
+      unlinkSync(join(c.f.root, 'side.txt'));
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.halt?.why).toMatch(/a merge is in progress/);
+      expect(existsSync(join(c.f.root, '.git', 'MERGE_HEAD'))).toBe(true);
+    }, 120_000);
+
+    it('leftover fixture files do not stop another topic and are not committed', async () => {
+      const c = clone();
+      const file = 'topics/test-fixture/x.json';
+      mkdirSync(join(c.f.root, 'topics', 'test-fixture'), { recursive: true });
+      writeFileSync(join(c.f.root, file), '1');
+      c.git('add', '--', file);
+      c.git('commit', '-q', '-m', 'the fixture');
+      writeFileSync(join(c.f.root, file), '2');
+      const r = await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root);
+      expect(r.halt?.why ?? null).toBeNull();
+      expect(r.outcome).toBe('done');
+      expect(c.git('status', '--porcelain')).toContain(` M ${file}`);
+      expect(c.git('show', '--name-only', '--format=', 'HEAD')).not.toContain(file);
+      // the fixture's own launch is held to the same rule as any topic: another topic's file is not its own
+      writeFileSync(join(c.f.dir, 'publish.json'), '{}');
+      expect(launchTreeProblem('test-fixture', a, (args) => c.git(...args))).toMatch(/dirty outside/);
+    }, 120_000);
+
+    it('a file staged while the checks run is left staged, never in the release commit', async () => {
+      const c = clone();
+      const deps = c.deps({
+        validate: () => {
+          writeFileSync(join(c.f.root, 'draft.ts'), 'half finished');
+          c.git('add', '--', 'draft.ts');
+          return { ok: true, output: '' };
+        },
+      });
+      expect((await launch(c.f.topic, c.f.story, a, deps, c.f.root)).outcome).toBe('done');
+      expect(filesOn(c.bare)).not.toContain('draft.ts');
+      expect(filesOn(c.bare)).toContain('public-urls.json');
+      expect(c.git('diff', '--cached', '--name-only').trim()).toBe('draft.ts');
+    }, 120_000);
+
+    it('another branch, or any other unrelated file, refuses', () => {
+      const c = clone();
+      const git = (args: string[]) => c.git(...args);
+      expect(launchTreeProblem(c.f.topic, a, git)).toBeNull();
+      c.git('checkout', '-q', '-b', 'feat/x');
+      expect(launchTreeProblem(c.f.topic, a, git)).toMatch(/on feat\/x, not main/);
+      c.git('checkout', '-q', 'main');
+      writeFileSync(join(c.f.root, 'README.md'), 'x');
+      expect(launchTreeProblem(c.f.topic, a, git)).toMatch(/dirty outside the launch's paths: README.md/);
+    }, 120_000);
+  });
+
+  describe('refreshSite: the site once the video is public', () => {
+    const launched = async (opts: Parameters<typeof clone>[0] = {}) => {
+      const c = clone(opts);
+      expect((await launch(c.f.topic, c.f.story, a, c.deps(), c.f.root)).outcome).toBe('done');
+      unlinkSync(join(c.f.root, 'brand-out.txt')); // the fake brand's file outside the launch paths
+      c.ran.length = 0;
+      return c;
+    };
+    // as the real brand: nothing outside the launch paths
+    const clean = (c: Awaited<ReturnType<typeof launched>>, status = 0) =>
+      c.deps({
+        run: (cli, args) => {
+          c.ran.push([cli, ...args].join(' '));
+          return { status: cli === 'build' ? status : 0, stdout: '', stderr: status ? 'the build broke' : '' };
+        },
+      });
+
+    it('waits until everything is live', async () => {
+      const c = await launched({ decided: true });
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toMatch(/not live/);
+      expect(c.ran).toEqual([]);
+    }, 120_000);
+
+    it('rebuilds, commits and pushes once', async () => {
+      const c = await launched();
+      const ledger = join(c.f.dir, 'publish.json');
+      writeFileSync(ledger, `${readFileSync(ledger, 'utf8')}\n`);
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
+      expect(c.ran).toEqual([`report seed ${c.f.topic}`, 'brand', 'build', 'links freeze']);
+      expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.refreshed).toBe(c.originHead());
+      expect(c.git('log', '-1', '--format=%s').trim()).toBe(`release(${c.f.topic}): ${c.f.story} is live`);
+      expect(c.git('status', '--porcelain')).toBe('');
+      const count = c.commits();
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
+      expect(c.ran).toHaveLength(4);
+      expect(c.commits()).toBe(count);
+    }, 120_000);
+
+    it('a moved main that fails the checks is never pushed, however often it is tried', async () => {
+      const c = await launched();
+      writeFileSync(join(c.f.dir, 'publish.json'), `${readFileSync(join(c.f.dir, 'publish.json'), 'utf8')}\n`);
+      moveOrigin(c.bare, 'other.txt', 'x');
+      const head = c.originHead();
+      const failing = { ...clean(c), validate: () => ({ ok: false, output: 'a test failed' }) };
+      for (let i = 0; i < 2; i++) {
+        expect(await refreshSite(c.f.topic, c.f.story, a, failing, c.f.root)).toMatch(/validate failed: a test failed/);
+        expect(c.originHead()).toBe(head);
+      }
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
+      expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.refreshed).toBe(c.originHead());
+    }, 120_000);
+
+    it('a failing build, or a checkout on another branch, reports why and pushes nothing', async () => {
+      const c = await launched();
+      const head = c.originHead();
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c, 1), c.f.root)).toMatch(/build.*the build broke/);
+      c.git('checkout', '-q', '-b', 'feat/x');
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toMatch(/on feat\/x, not main/);
+      expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.refreshed ?? null).toBeNull();
+      expect(c.originHead()).toBe(head);
+    }, 120_000);
+  });
 
   describe('a release that already went live', () => {
     const approvalHalt = (at: string, kind: 'awaiting-person' | 'needs-person' = 'awaiting-person') => ({

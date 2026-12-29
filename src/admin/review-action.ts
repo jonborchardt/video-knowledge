@@ -2,19 +2,33 @@
 // get). Dev server only (astro.config.mjs injects it when command === 'dev'). Every action names the build the person
 // judged and is refused unless it is still the current one; a POST from any other origin is refused outright, since a
 // web page could otherwise post to localhost and publish. Decisions run the publish verbs as a child process (`npm run
-// publish -- approve|request-changes`, waited for); the long verbs run the CLI as a job (src/modules/website/review-job.ts). What a person may do is reviewView's `can`, the same reasons the page shows.
+// publish -- approve|request-changes`, waited for); the long verbs run the CLI as a job (src/modules/website/review-job.ts).
+// `release` (Approve and publish, Try again) starts the one command that does all of it (`run release`), held to the
+// release sha the page showed. What a person may do is reviewView's and releaseView's `can`, the same reasons the page
+// shows.
 import type { APIRoute } from 'astro';
 import { ROOT, scriptDir } from '../shared/io';
 import { runCli } from '../shared/cli';
 import { approverProblem } from '../shared/approver';
 import { Refusal } from '../shared/refusal';
-import { startJob, type ReviewView, parseNotes, reviewView, storyIdOfPath } from '../modules/website';
+import { startJob, type ReviewView, parseNotes, releaseChecklist, reviewView, storyIdOfPath } from '../modules/website';
+import { releaseView } from '../orchestration';
 import { href } from '../lib/url';
 
 /** The request comes from a page this server served: its Origin header is the server's own origin. */
 export const sameOrigin = (req: Request) => req.headers.get('origin') === new URL(req.url).origin;
 
-const ACTIONS = ['approve', 'request-changes', 'accept-draft', 'upload', 'push', 'sync', 'verify', 'go-live'] as const;
+const ACTIONS = [
+  'release',
+  'approve',
+  'request-changes',
+  'accept-draft',
+  'upload',
+  'push',
+  'sync',
+  'verify',
+  'go-live',
+] as const;
 type Action = (typeof ACTIONS)[number];
 const CAN: Partial<Record<Action, keyof ReviewView['can']>> = {
   approve: 'approve',
@@ -23,6 +37,10 @@ const CAN: Partial<Record<Action, keyof ReviewView['can']>> = {
   upload: 'upload',
   'go-live': 'goLive',
 };
+
+/** The build may be approved, or already is (by hand, or by a decision that did not finish). Read from `can`, not the
+ *  ledger's status: an approved build whose look is stale answers with that, and is not released. */
+export const approvable = (v: ReviewView) => v.can.approve === true || v.can.approve.startsWith('already');
 
 /** `npm run publish -- <args>` in `root`, waited for: the CLI does every check and the ledger write. */
 const runPublish = (args: string[], root: string) => runCli('publish', args, { cwd: root });
@@ -74,6 +92,19 @@ export async function handle(
       throw new Error(`npm run publish -- ${args[0]} failed (exit ${r.status ?? 'none'}): ${r.stderr.trim()}`);
     };
     switch (action as Action) {
+      case 'release': {
+        const rel = releaseView(topic, storyId, root);
+        if (rel.can !== true) throw new Refusal(rel.can);
+        if (!rel.started) {
+          if (field('release') !== rel.releaseSha)
+            throw new Refusal('the release changed since this page was loaded: reload it');
+          const ticked = form.getAll('check').length;
+          const items = releaseChecklist(topic, storyId, rel.outputs, root).length;
+          if (ticked < items) throw new Refusal(`${ticked} of ${items} checklist items ticked: every one is needed`);
+          if (!approvable(view)) throw new Refusal(String(view.can.approve));
+        }
+        return job('release', ['run', 'release', topic, storyId, '--release', rel.releaseSha ?? '', '--by', by]);
+      }
       // the build is the current one (refused above otherwise), which is the one the verbs take
       case 'approve':
         return verb([

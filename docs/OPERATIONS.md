@@ -289,9 +289,27 @@ file watcher holds the folder on Windows.
 
 ## 11. Publishing and verifying
 
+**The one button** (external effect; the normal way to release). A new video narrates in the Azure voice and is packaged
+as the release build, so there is no draft to accept first. With `npm run dev` running, open the story's review page,
+watch it, preview its Shorts and its web page, tick the checklist, type your name and press **Approve and publish**: it approves all of them
+and takes them live. By hand it is `npm run run -- release <topic> <story-id> --release <releaseSha> --by "<name>"`. The private uploads come first (`npm run run -- story` makes them, or
+the page's "By hand" section). In order: the release request, your decision, the launch (section 12), `go-live` once the page is up, `verify`, each
+Short, then the site's last update. The page lists the steps as they finish.
+
+- Keep the dev server running until the page says Released: the release runs under it. If it stops, or a step fails, the
+  page says why; fix it and press **Try again** (or run the command again). It resumes from the ledgers and does nothing
+  twice.
+- It must run on `main`, and takes the repository administrator's push (main's ruleset lets only that role bypass the
+  `build` check).
+- It pushes `main` as it stands: commits already on your local `main` go out with the release. A file you only staged
+  never does.
+- The email reply still works, but the tick and the work plane have to run to finish it. While you release by button,
+  leave the tick alone.
+- The draft step and `npm run video -- final` remain for fixture topics, older Edge drafts and a stale look.
+
 The release loop after `packaged` (inside `npm run run -- story`) uploads every output privately, pushes, verifies,
-writes the release manifest and sends the request; your reply or the review page decides. An `OK` leaves the video
-private: the launch deploys the matter page with the video embedded, the tick's probe confirms the page carries it,
+writes the release manifest and sends the request; the review page's button or your reply decides. After a reply, the
+work plane and the tick do the rest: an `OK` leaves the video private: the launch deploys the matter page with the video embedded, the tick's probe confirms the page carries it,
 and only then does the tick run `go-live` under your decision, then `verify`, then the Shorts in order; the X post
 and the launch mail follow once everything is live and verified. (`OK at <when>` is unchanged: YouTube publishes at
 the time and the page follows about one deploy later.) By hand, in the same order (external effect): `npm run publish
@@ -317,7 +335,7 @@ name>" --evidence audience:<date>`, `<date>` the one the new heading leads with 
 
 ## 12. Deployment, maintenance, corrections
 
-- **Launch** (external effect): on your `OK` (the video approved and decided, still private), or once a scheduled
+- **Launch** (external effect; the one button runs all of it itself, section 11): on your emailed `OK` (the video approved and decided, still private), or once a scheduled
   video is live and verified, the work plane runs `npm run run -- launch <topic> <story-id>`: `report -- seed`,
   `brand`, `build`, `links freeze`, `validate`, one commit, one push; the tick probes the deploy (`npm run links --
 live <topic> <story-id>`, read-only: the page carries the video id) and, confirmed, runs `go-live` under your

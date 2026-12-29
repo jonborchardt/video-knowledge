@@ -17,7 +17,7 @@ import { type Halt, clearHalt, readHalt, runDir, writeHalt } from './journal';
 import { acquire, aliveLocks, readLock, release } from './lock';
 import { alive } from './proc';
 import { automationDir } from './notify';
-import { MAX_TRIES, countTry, storiesWithLedgers, triesOf } from './publish-due';
+import { MAX_TRIES, beforeTry, countTry, storiesWithLedgers, triesOf } from './publish-due';
 import { renderLaunched } from './requests';
 import { releaseOf } from './resume';
 import type { RunResult } from './runner';
@@ -31,6 +31,8 @@ export interface LaunchRecord {
   steps: Partial<Record<'pulled' | 'seeded' | 'branded' | 'built' | 'frozen' | 'validated', string>>; // ISO when done
   committed: string | null; // the sha
   pushed: string | null; // the sha pushed to origin main
+  waitingSince?: string; // when the wait for the deploy began: the push, or a person's new try (else `validated`)
+  byButton?: boolean; // the one-button release took it over: it is that command's to finish
   fixtureBranch?: string | null; // a fixture story: the branch the same commit was pushed as (fixture/<run id>)
   previewUrl?: string | null; // a fixture story: where the positive probe looked ('local fallback' without a preview URL)
   probes: number;
@@ -39,6 +41,8 @@ export interface LaunchRecord {
   /** How many ticks ran `social -- post` for it (a retryable failure is tried again, POST_ATTEMPTS times). */
   postAttempts?: number;
   emailed: boolean;
+  /** The sha pushed once everything was live (`refreshSite`): the page carries the publication. */
+  refreshed?: string | null;
   halt?: Halt | null;
 }
 /** How many ticks try the X post before a retryable failure becomes the person's (`step-failed`). */
@@ -80,8 +84,80 @@ export interface LaunchDeps {
   validate: () => { ok: boolean; output: string };
 }
 
+type Git = (args: string[]) => string;
+const tail = (s: string) => s.trim().split('\n').slice(-5).join(' | ');
+
+/** Why the checkout's branch may not take a release commit, or null: under `git.commitOn: main` it must be main. */
+export function branchProblem(a: Automation, git: Git): string | null {
+  if (a.git.commitOn !== 'main') return null;
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  return branch === 'main' ? null : `the checkout is on ${branch}, not main`;
+}
+
+/** Why this checkout may not release `topic` now, or null: the wrong branch, or an unrelated uncommitted file. A
+ *  fixture topic's leftover files may stand unstaged beside another topic's release, which never commits them. */
+export function launchTreeProblem(topic: string, a: Automation, git: Git): string | null {
+  const branch = branchProblem(a, git);
+  if (branch) return branch;
+  const owned = LAUNCH_PATHS(topic);
+  const leftover = (l: string) =>
+    /^[ ?]/.test(l) &&
+    !isFixtureTopic(topic) &&
+    isFixtureTopic(/^topics\/([^/]+)\//.exec(l.slice(3).trim())?.[1] ?? '');
+  // porcelain lines are "XY path": never trim the whole output (a leading space is the first line's status)
+  const unowned = git(['status', '--porcelain'])
+    .split('\n')
+    .filter((l) => l.trim() && !leftover(l))
+    .map((l) => l.slice(3).trim())
+    .filter((p) => !owned.some((o) => p === o || p.startsWith(`${o}/`)));
+  return unowned.length ? `the clone is dirty outside the launch's paths: ${unowned.slice(0, 5).join(', ')}` : null;
+}
+
+/** Brings origin's main in: a merge, never a rebase (it refuses a dirty tree and rewrites commits). A conflict is
+ *  aborted and thrown; a merge a person left unfinished is refused, never aborted. */
+function pullMain(git: Git): void {
+  const merging = () => {
+    try {
+      return !!git(['rev-parse', '-q', '--verify', 'MERGE_HEAD']).trim();
+    } catch {
+      return false;
+    }
+  };
+  if (merging()) throw new Error('a merge is in progress: finish or abort it first');
+  try {
+    git(['pull', '--no-rebase', '--no-edit', 'origin', 'main']);
+  } catch (e) {
+    if (!merging()) throw e;
+    const files = git(['diff', '--name-only', '--diff-filter=U']).trim().split('\n').join(', ');
+    git(['merge', '--abort']);
+    throw new Error(`merge conflict with origin main in ${files}: merge it by hand`, { cause: e });
+  }
+}
+
+/** `npm run validate`: null when it passed, else why not. */
+const validateProblem = (d: Pick<LaunchDeps, 'validate'>): string | null => {
+  const v = d.validate();
+  return v.ok ? null : `npm run validate failed: ${tail(v.output)}`;
+};
+
+/** Pushes `sha` to origin main; when main moved, merges it, validates the merge (nothing has checked it, and a resumed
+ *  push may come days after the checks) and pushes it once. Returns the sha pushed. */
+export function pushMain(d: Pick<LaunchDeps, 'git' | 'validate'>, sha: string): string {
+  const { git } = d;
+  const push = (x: string) => (git(['push', 'origin', `${x}:refs/heads/main`]), x);
+  try {
+    return push(sha);
+  } catch {
+    pullMain(git);
+    const merged = git(['rev-parse', 'HEAD']).trim();
+    const why = merged === sha ? null : validateProblem(d);
+    if (why) throw new Error(`main moved, and with it ${why}`);
+    return push(merged);
+  }
+}
+
 /** No passing verification since the last publish. */
-const notVerified = (ev: PublishEvent[]) =>
+export const notVerified = (ev: PublishEvent[]) =>
   !ev
     .slice(ev.findLastIndex((e) => e.type === 'published'))
     .some((e) => e.type === 'verified' && e.result === 'passed');
@@ -120,10 +196,10 @@ export function announceProblem(topic: string, storyId: string, root = ROOT): st
   return null;
 }
 
-/** A finished launch record of an earlier decision on a video still private: a new `decided ok` (a withdrawn release
+/** A launch record, finished or not, of an earlier decision on a video still private: a new `decided ok` (a withdrawn release
  *  decided again, the same upload) rebuilds and deploys the page before the tick goes live on it. */
-function launchStale(rec: LaunchRecord | null, decided: PublishEvent | null): boolean {
-  return !!rec?.committed && !!decided && Date.parse(decided.at) > Date.parse(rec.startedAt);
+export function launchStale(rec: LaunchRecord | null, decided: PublishEvent | null): boolean {
+  return !!rec && !!decided && Date.parse(decided.at) > Date.parse(rec.startedAt);
 }
 
 /** What the launch commits: this story's folder, the topic's derived files beside it (the report, the public record,
@@ -168,7 +244,7 @@ export function launchJobs(a: Automation, root = ROOT): Job[] {
 const LAUNCH_HALTS: Halt['kind'][] = ['git', 'deploy-timeout'];
 /** The launch's halt, on the record and in the story's run folder (the board, the status rows and the halt mail
  *  read it there); cleared from both when the launch moves on. */
-function haltLaunch(root: string, rec: LaunchRecord, h: Halt | null): void {
+export function haltLaunch(root: string, rec: LaunchRecord, h: Halt | null): void {
   rec.halt = h;
   writeLaunch(root, rec);
   const dir = runDir(rec.topic, rec.storyId, root);
@@ -229,6 +305,74 @@ export async function launch(
   }
 }
 
+/** One CLI of the sequence: null when it passed, else why not. */
+export const cliStep =
+  (d: Pick<LaunchDeps, 'run'>) =>
+  async (name: string, args: string[]): Promise<string | null> => {
+    const label = `npm run ${name} -- ${args.join(' ')}`;
+    try {
+      const r = await d.run(name, args);
+      return r.status === 0 ? null : `${label} failed (exit ${r.status}): ${tail(r.stderr || r.stdout)}`;
+    } catch (e) {
+      return `${label} did not start: ${tail((e as Error).message)}`;
+    }
+  };
+
+/** Commits what the launch owns (launchStaged) and nothing else a person has staged, when anything changed; returns HEAD.
+ *  An automated commit: no author line. */
+function commitRelease(
+  d: Pick<LaunchDeps, 'git'>,
+  topic: string,
+  storyId: string,
+  live: boolean,
+  root: string,
+): string {
+  const paths = launchStaged(topic, storyId, root);
+  d.git(['add', '-A', '--', ...paths]);
+  if (d.git(['diff', '--cached', '--name-only', '--', ...paths]).trim())
+    d.git(['commit', '-q', '-m', `release(${topic}): ${storyId} is ${live ? 'live' : 'releasing'}`, '--', ...paths]);
+  return d.git(['rev-parse', 'HEAD']).trim();
+}
+
+/** After everything is live: report seed, brand, build, links freeze, one commit, one push, so the page carries the
+ *  publication date and the video's search data. Null when done, else why. No `validate`: the same code and content
+ *  passed it minutes earlier, and only the ledger and derived files changed since (a main that moved is validated, pushMain). */
+export async function refreshSite(
+  topic: string,
+  storyId: string,
+  a: Automation,
+  d: LaunchDeps,
+  root = ROOT,
+): Promise<string | null> {
+  const wait = announceProblem(topic, storyId, root);
+  if (wait) return wait;
+  const record = readLaunch(topic, storyId, root);
+  if (!record) return 'no launch record: npm run run -- launch';
+  if (record.refreshed) return null;
+  try {
+    const tree = launchTreeProblem(topic, a, d.git);
+    if (tree) return tree;
+    const cli = cliStep(d);
+    const why =
+      (await cli('report', ['seed', topic])) ??
+      (await cli('brand', [])) ??
+      (await cli('build', [])) ??
+      (await cli('links', ['freeze'])) ??
+      branchProblem(a, d.git);
+    if (why) return why;
+    const sha = commitRelease(d, topic, storyId, true, root);
+    // a merge an earlier try left here may have failed the checks, or never finished them
+    const merges = a.launch.push && d.git(['rev-list', '--merges', `origin/main..${sha}`]).trim();
+    const unchecked = merges ? validateProblem(d) : null;
+    if (unchecked) return unchecked;
+    record.refreshed = a.launch.push ? pushMain(d, sha) : sha;
+    writeLaunch(root, record);
+    return null;
+  } catch (e) {
+    return `the site update failed: ${tail((e as Error).message)}`;
+  }
+}
+
 async function launchLocked(
   topic: string,
   storyId: string,
@@ -263,7 +407,6 @@ async function launchLocked(
   };
   haltLaunch(root, record, null);
   const save = () => writeLaunch(root, record);
-  const tail = (s: string) => s.trim().split('\n').slice(-5).join(' | ');
   const step = async (name: keyof LaunchRecord['steps'], fn: () => Promise<string | null> | string | null) => {
     if (record.steps[name]) return null;
     const why = await fn();
@@ -272,15 +415,7 @@ async function launchLocked(
     save();
     return null;
   };
-  const cli = async (name: string, args: string[]): Promise<string | null> => {
-    const label = `npm run ${name} -- ${args.join(' ')}`;
-    try {
-      const r = await d.run(name, args);
-      return r.status === 0 ? null : `${label} failed (exit ${r.status}): ${tail(r.stderr || r.stdout)}`;
-    } catch (e) {
-      return `${label} did not start: ${tail((e as Error).message)}`;
-    }
-  };
+  const cli = cliStep(d);
   const fail = (why: string) =>
     halted(
       why,
@@ -292,47 +427,35 @@ async function launchLocked(
     );
   if (!record.committed) {
     let why = await step('pulled', () => {
-      // porcelain lines are "XY path": never trim the whole output (a leading space is the first line's status)
-      const owned = LAUNCH_PATHS(topic);
-      const unowned = d
-        .git(['status', '--porcelain'])
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((l) => l.slice(3).trim())
-        .filter((p) => !owned.some((o) => p === o || p.startsWith(`${o}/`)));
-      if (unowned.length) return `the clone is dirty outside the launch's paths: ${unowned.slice(0, 5).join(', ')}`;
+      const tree = launchTreeProblem(topic, a, d.git);
+      if (tree) return tree;
       try {
-        d.git(['pull', '--ff-only']);
+        pullMain(d.git);
         return null;
       } catch (e) {
-        return `git pull --ff-only failed: ${tail((e as Error).message)}`;
+        return `git pull failed: ${tail((e as Error).message)}`;
       }
     });
     why ??= await step('seeded', () => cli('report', ['seed', topic]));
     why ??= await step('branded', () => cli('brand', []));
     why ??= await step('built', () => cli('build', []));
     why ??= await step('frozen', () => cli('links', ['freeze']));
-    why ??= await step('validated', () => {
-      const v = d.validate();
-      return v.ok ? null : `npm run validate failed: ${tail(v.output)}`;
-    });
+    why ??= await step('validated', () => validateProblem(d));
+    why ??= branchProblem(a, d.git); // the checks take minutes: a person may have switched branches meanwhile
     if (why) return fail(why);
     try {
-      d.git(['add', '-A', '--', ...launchStaged(topic, storyId, root)]);
-      const staged = d.git(['diff', '--cached', '--name-only']).trim();
-      // an automated commit: no author line
-      if (staged)
-        d.git(['commit', '-q', '-m', `release(${topic}): ${storyId} is ${main.state.live ? 'live' : 'releasing'}`]);
-      record.committed = d.git(['rev-parse', 'HEAD']).trim();
+      record.committed = commitRelease(d, topic, storyId, main.state.live, root);
       save();
     } catch (e) {
       return fail(`git commit failed: ${tail((e as Error).message)}`);
     }
   }
   if (a.launch.push && !record.pushed) {
+    const branch = branchProblem(a, d.git);
+    if (branch) return fail(branch);
     try {
-      d.git(['push', 'origin', `${record.committed}:refs/heads/main`]);
-      record.pushed = record.committed;
+      record.committed = record.pushed = pushMain(d, record.committed);
+      record.waitingSince = new Date(now()).toISOString();
       save();
     } catch (e) {
       return fail(`git push failed: ${tail((e as Error).message)}`);
@@ -369,6 +492,8 @@ export interface ProbeDeps {
   env?: NodeJS.ProcessEnv;
   /** One launch only (`npm run run -- probe`); the tick probes them all. */
   only?: { topic: string; storyId: string };
+  /** A person started this try at that time: a final failure recorded before it is attempted once more. */
+  retriedAt?: string;
 }
 
 /** Tick step 5: one probe per pending launch (pushed, not yet live); confirmed, the social post when the policy
@@ -435,7 +560,7 @@ export async function probeLaunches(a: Automation, root = ROOT, d: ProbeDeps): P
       const probe = await probeOf(a, rec, d.fetchFn, root);
       rec.probes += 1;
       if (!probe.ok) {
-        const since = rec.steps.validated ?? rec.startedAt;
+        const since = rec.waitingSince ?? rec.steps.validated ?? rec.startedAt;
         if (now() - Date.parse(since) > a.launch.deployTimeoutMinutes * 60_000) {
           // written once: a stable why (the probe's reason, which changes between ticks, goes in the unblock text),
           // so the halt keeps one key and one date across the ticks that keep probing, and is emailed once
@@ -484,7 +609,7 @@ export async function probeLaunches(a: Automation, root = ROOT, d: ProbeDeps): P
           runId: 'tick',
           board: { stage: 'launch', next: 'the go-live' },
         });
-      if (main.state.failed && !main.state.failed.retryable) {
+      if (main.state.failed && !main.state.failed.retryable && !beforeTry(main.state.failed, d.retriedAt)) {
         // recorded by the verb (YouTube kept it private): a person's; said once, the halt key stays stable
         if (rec.halt?.kind !== 'step-failed')
           goLiveHalt(`${main.id}: ${main.state.failed.step} failed: ${main.state.failed.error}`);

@@ -16,6 +16,7 @@ import {
   loadLedger,
   openOutput,
   openRequest,
+  recordApproved,
   recordRequested,
   recordUploaded,
   recordVerified,
@@ -180,6 +181,26 @@ describe('decideProblem', () => {
 });
 
 describe('decide', () => {
+  it('ok from the review page: every approval says it was ticked there', async () => {
+    const s = requested();
+    await decide(s.f.topic, s.f.story, s.args({ via: { channel: 'review-page' } }), s.deps());
+    for (const id of ['youtube', 'short:one', 'short:two'])
+      expect(s.events(id).find((e) => e.type === 'approved')?.via).toEqual({
+        channel: 'review-page',
+        request: s.req.request,
+        checklist: 'ticked-on-review-page',
+      });
+  });
+
+  it('ok on a build a person approved by hand before: the decision still stands for the build', async () => {
+    const s = requested();
+    recordApproved(s.f.topic, s.f.story, { root: s.f.root, by: 'Jon', now, via: { channel: 'review-page' } });
+    await decide(s.f.topic, s.f.story, s.args(), s.deps());
+    const main = openOutput(s.f.topic, s.f.story, { root: s.f.root });
+    expect(decidedOk(main.out)?.request).toBe(s.req.request);
+    expect(main.state.step).toMatchObject({ verb: 'go-live', actor: 'automation' });
+  });
+
   it('ok: approves every output, syncs, leaves the video private (the page deploys first, plan B), then records decided', async () => {
     const s = requested();
     const r = await decide(s.f.topic, s.f.story, s.args(), s.deps());

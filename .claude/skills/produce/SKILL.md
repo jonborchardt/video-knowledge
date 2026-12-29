@@ -64,7 +64,8 @@ Repeat, at most 60 times:
      Run it in the foreground (`run_in_background: false`) and wait for its result before the next step. A background
      helper's completion notice goes to whoever owns the session, not to you, and this run would sit idle with no halt.
    - a step after `packaged` (the board names `npm run publish -- upload ...` or a hand upload): publishing is a
-     person's, never this run's. Go to Finish.
+     person's, never this run's: they press **Approve and publish** on the story's review page (say so in the report's
+     Next). Go to Finish.
 4. Go to 1.
 
 The board's halt kinds and what each asks for are the runner's (`src/orchestration/production.ts` `HALT_KINDS`, the

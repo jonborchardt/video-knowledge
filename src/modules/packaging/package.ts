@@ -1,5 +1,6 @@
-// The review package: everything a person needs to upload the rendered MP4 to YouTube (privately for a draft build, publicly
-// once the build report says narration and music are cleared, which `npm run video -- final` produces) and review it, written to topics/<topic>/scripts/<slug>/video/review/. No API call, no publishing: a folder with the file, the
+// The review package: everything a person needs to upload the rendered MP4 to YouTube (always privately; public only once
+// a person approves the build) and review it, written to topics/<topic>/scripts/<slug>/video/review/. A build whose
+// narration and music are cleared (the build report says so) is the release build. No API call, no publishing: a folder with the file, the
 // paste-ready text (working title, description with measured chapter timestamps and the research sources), the
 // provenance of the voice and the music, the build report and the review checklist. The package says, in every file,
 // which of the two it is: a draft build carries the private banners and the draft-voice check, a release build carries none.
@@ -401,7 +402,7 @@ export function renderReadme(pkg: ReviewPackage, tl: Timeline, report: BuildRepo
     release ? `# RELEASE BUILD: ${tl.title}` : `# PRIVATE REVIEW BUILD: ${tl.title}`,
     '',
     release
-      ? `Upload \`${pkg.mp4}\` to YouTube as a **public** video: the build report says narration and music are cleared, and the person who ran the final build approved it (see its command line).`
+      ? `Release it from its review page (Approve and publish). By hand: upload \`${pkg.mp4}\` to YouTube as a **private** video; it is made public only once a person has approved this build. The build report says narration and music are cleared.`
       : `Upload \`${pkg.mp4}\` to YouTube as a **private** video for review. Do not publish. Public release is blocked: ${pkg.provenance.clearance.why.join('; ')}.`,
     '',
     `- ${release ? 'Title' : 'Working title'}: ${pkg.title}`,

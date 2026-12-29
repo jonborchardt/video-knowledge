@@ -13,11 +13,12 @@ import {
   recordUploaded,
   saveLedger,
 } from '../../publishing/publish';
-import { reviewView } from '../review-view';
+import { releaseChecklist, reviewView } from '../review-view';
 import { JOB_FILE, jobStatus, startJob } from '../review-job';
 import { handle, sameOrigin } from '../../../admin/review-action';
 import { storySlug } from '../../../shared/io';
 import { type Fixture, cliRoot, syntheticProduction, syntheticShort } from '../../../../tests/production-helpers';
+import { stagedRelease } from '../../../../tests/automation/publish-fake-cli';
 
 const ORIGIN = 'http://localhost:4321';
 const post = (path: string, fields: Record<string, string> | [string, string][], origin: string | null = ORIGIN) => {
@@ -258,6 +259,87 @@ describe('review actions', () => {
       await handle(post('/', { by: 'Jon', build: 'releasesha' }), params, o);
       expect(r.calls[0].args).toEqual(['publish', 'verify', f.topic, f.story, '--by', 'Jon']);
     }));
+
+  describe('release (Approve and publish)', () => {
+    /** An uploaded, requested release with one Short, two items to tick for the video and one more for the Short, and
+     *  its form as the page posts it. */
+    const staged = () => {
+      const s = stagedRelease(new Date('2026-10-30T12:00:00Z'));
+      const checklist = (dir: string, items: string[]) => {
+        const rp = join(dir, 'video', 'review', 'review.json');
+        writeFileSync(rp, JSON.stringify({ ...JSON.parse(readFileSync(rp, 'utf8')), checklist: items }));
+      };
+      checklist(s.f.dir, ['a', 'b']);
+      checklist(join(s.f.dir, 'shorts', 'one'), ['a', 'b', 'phone size?']);
+      const v = reviewView(s.f.topic, s.f.story, s.f.root);
+      const base = { by: 'Jon', build: v.pkg!.mp4Sha, title: v.title };
+      const sha = s.manifest.releaseSha;
+      const r = recorder();
+      const send = async (fields: [string, string][], path = pathOf(s.f), origin = ORIGIN) => {
+        const res = await handle(
+          post('/', fields, origin),
+          { topic: s.f.topic, action: 'release', path },
+          { root: s.f.root, start: r.start },
+        );
+        return { status: res.status, location: decodeURIComponent(res.headers.get('location') ?? '') };
+      };
+      const form = (over: Record<string, string> = {}, checks = 3): [string, string][] => [
+        ...Object.entries({ ...base, release: sha, ...over }),
+        ...Array.from({ length: checks }, (_, i): [string, string] => ['check', String(i)]),
+      ];
+      return { s, r, send, form, sha };
+    };
+
+    it('starts the release command on exactly this release', async () => {
+      const { s, r, send, form, sha } = staged();
+      await run(s.f, async (f) => {
+        expect((await send(form())).location).toMatch(/ok=release started/);
+        expect(r.calls).toEqual([
+          { label: 'release', args: ['run', 'release', f.topic, f.story, '--release', sha, '--by', 'Jon'] },
+        ]);
+      });
+    });
+
+    it('another release, a missing tick, a foreign page or a Short start nothing', async () => {
+      const { s, r, send, form } = staged();
+      await run(s.f, async (f) => {
+        expect((await send(form({ release: 'other' }))).location).toMatch(/error=the release changed.*reload it/);
+        expect(releaseChecklist(f.topic, f.story, ['youtube', 'short:one'], f.root)).toEqual([
+          'a',
+          'b',
+          expect.stringMatching(/: phone size\?$/),
+        ]);
+        expect((await send(form({}, 2))).location).toMatch(/error=2 of 3 checklist items ticked/);
+        expect((await send(form({ by: 'automated: x' }))).location).toMatch(/error=.*person/);
+        expect((await send(form(), pathOf(f), 'https://evil.example')).status).toBe(403);
+        const short = [...form({ build: 'shortonesha' })].filter(([k]) => k !== 'title');
+        expect((await send(short, `${pathOf(f)}/shorts/one`)).location).toMatch(
+          /error=a Short is released with its video/,
+        );
+        expect(r.calls).toEqual([]);
+      });
+    });
+
+    it('a build already approved by hand is released with the button', async () => {
+      const { s, r, send, form } = staged();
+      await run(s.f, async (f) => {
+        recordApproved(f.topic, f.story, { by: 'Jon', checked: 2, root: f.root });
+        expect(reviewView(f.topic, f.story, f.root).can.approve).toBe('already approved');
+        expect((await send(form())).location).toMatch(/ok=release started/);
+        expect(r.calls).toHaveLength(1);
+      });
+    });
+
+    it('a started, unfinished release is started again without the checklist', async () => {
+      const { s, r, send, form } = staged();
+      await run(s.f, async (f) => {
+        const decide = ['--request', s.request, '--verdict', 'ok', '--by', 'Jon', '--via', 'review-page'];
+        expect((await s.run('publish', ['decide', f.topic, f.story, ...decide])).status).toBe(0);
+        expect((await send(form({}, 0))).location).toMatch(/ok=release started/);
+        expect(r.calls).toHaveLength(1);
+      });
+    });
+  });
 
   it('an unknown path or action is 404', () =>
     run(syntheticProduction('packaged', { release: true }), async (f) => {

@@ -1,7 +1,8 @@
 ---
 // The review page for one output: the landscape video or one of its Shorts (`path` is its folder under
 // topics/<topic>/scripts/). A person watches the packaged build, sees every QA and script finding at its moment, and
-// decides: approve, send back with notes, accept a draft, upload privately, push metadata, verify, go live now or at a time.
+// decides: Approve and publish (the video, its Shorts and its web page, one command: `run release`) or send it back with
+// notes. The single steps (approve, accept a draft, upload, push metadata, verify, go live) are under By hand.
 // Dev server only (astro.config.mjs). Rendered per request so it shows the ledger as it is; the forms post to
 // review-action.ts and come back here. The video streams from disk through media.ts and is never part of the site.
 import { execFileSync } from 'node:child_process';
@@ -9,8 +10,21 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Base from '../layouts/Base.astro';
 import { noteLine, stampOf } from '../modules/publishing';
-import { jobStatus, type Finding, reviewMediaHref, reviewView, storyIdOfPath } from '../modules/website';
-import { scriptDir, storySlug } from '../shared/io';
+import {
+  jobStatus,
+  type Finding,
+  matterPathOf,
+  releaseChecklist,
+  reviewMediaHref,
+  reviewView,
+  storyIdOfPath,
+} from '../modules/website';
+import { checkoutProblem, releaseView } from '../orchestration';
+import { loadAutomation } from '../shared/automation';
+import { site } from '../config/site';
+import { publicTopicNames } from '../modules/evidence';
+import { approvable } from './review-action';
+import { ROOT, scriptDir, storySlug } from '../shared/io';
 import { href } from '../lib/url';
 
 const { topic = '', path = '' } = Astro.params;
@@ -44,6 +58,22 @@ const button =
 const input = 'rounded-sm border bg-background px-2 py-1 text-sm';
 const seek = 'font-mono text-xs text-primary underline-offset-2 hover:underline';
 const why = (c: string | true) => (c === true ? null : c);
+const rel = releaseView(topic, storyId);
+const running = job?.state === 'running' || rel.running;
+const releasing = rel.running || (running && job?.label === 'release');
+// only a topic the site builds has a page to preview (a fixture topic has none here)
+const matter = publicTopicNames().includes(topic) ? matterPathOf(topic, storyId) : null;
+const previews = v.shorts.filter((s) => s.status !== 'not-packaged');
+const releaseChecks = releaseChecklist(topic, storyId, rel.outputs);
+const releasedShorts = rel.outputs.filter((id) => id.startsWith('short:')).length;
+const git = (args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+// why the button is off, the reason a person can act on first: the build itself, then the uploads, then this checkout
+const releaseWhy = rel.running
+  ? String(rel.can)
+  : !approvable(v)
+    ? `${v.can.approve}${v.pkg?.status === 'draft' ? ' (under By hand)' : ''}`
+    : (why(rel.can) ?? checkoutProblem(topic, storyId, loadAutomation(ROOT), git));
+const current = rel.steps.findIndex((s) => !s.done);
 const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at.scene, s.id]));
 ---
 
@@ -76,12 +106,28 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
         </p>
       )
     }
-    {v.state && <p class={small}>Next: {v.state.next}</p>}
+    {
+      v.state && (
+        <p class={small}>
+          Next:{' '}
+          {v.parent || rel.started ? (
+            v.state.next
+          ) : releaseWhy ? (
+            releaseWhy
+          ) : (
+            <>
+              watch {v.state.url ? <a href={v.state.url}>the private upload</a> : 'it'}, then Approve and publish below.
+            </>
+          )}
+        </p>
+      )
+    }
     {
       v.request && (
         <p class={small}>
           Release request <code class={mono}>{v.request.id}</code> open {v.request.ageHours} h for{' '}
-          {v.request.outputs.join(', ')}; expires {v.request.expiresAt.slice(0, 10)}: reply to its email.
+          {v.request.outputs.join(', ')}; expires {v.request.expiresAt.slice(0, 10)}: approve below, or reply to its
+          email.
         </p>
       )
     }
@@ -102,6 +148,13 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
     )
   }
   {
+    rel.running && job?.state !== 'running' && (
+      <p class="mt-3 rounded-sm border p-2 text-sm" data-job="running">
+        A release started earlier is still running (this page refreshes until it ends).
+      </p>
+    )
+  }
+  {
     job && (
       <div
         class={`mt-3 rounded-sm border p-2 text-sm ${job.state === 'failed' || job.state === 'lost' ? 'border-destructive' : ''}`}
@@ -110,8 +163,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
         <p>
           <strong>{job.label}</strong>: {job.state}
           {job.state === 'running' && ' (this page refreshes until it ends)'}
-          {job.state === 'lost' &&
-            ' (the dev server stopped while it ran; an upload resumes its own session when you start it again)'}
+          {job.state === 'lost' && ' (the dev server stopped while it ran; starting it again resumes it)'}
         </p>
         {job.tail && <pre class={`${mono} mt-1 max-h-48 overflow-auto whitespace-pre-wrap`}>{job.tail}</pre>}
       </div>
@@ -184,7 +236,162 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
           <h2 id="decide" class={h2}>
             Decide
           </h2>
+          {!v.parent && (
+            <div class="grid gap-3">
+              {previews.length > 0 && (
+                <ul class="flex flex-wrap gap-4">
+                  {previews.map((s) => (
+                    <li class="grid w-48 content-start gap-1 text-sm">
+                      <video
+                        controls
+                        preload="metadata"
+                        src={reviewMediaHref(topic, s.path)}
+                        class="w-full rounded-sm bg-black"
+                        aria-label={`Short: ${s.title}`}
+                      />
+                      <a href={page(s.path)}>{s.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {matter && (
+                <p class="text-sm">
+                  <a href={href(matter)} target="_blank" rel="noopener">
+                    Preview the web page
+                  </a>{' '}
+                  <span class={small}>(opens in a new tab)</span>
+                </p>
+              )}
+            </div>
+          )}
           <div class="grid gap-6 md:grid-cols-2">
+            {v.parent ? (
+              <div class="grid content-start gap-2">
+                <h3 class="font-semibold">Released with its video</h3>
+                <p class="text-sm">
+                  {v.state?.live ? 'It is live. Its video: ' : 'Approve it with its video, on the page of '}
+                  <a href={page(v.parent.path)}>{v.parent.title}</a>.
+                </p>
+              </div>
+            ) : rel.done ? (
+              <div class="grid content-start gap-2">
+                <h3 class="font-semibold">Released</h3>
+                <ul class="grid gap-1 text-sm">
+                  {v.state?.url && (
+                    <li>
+                      <a href={v.state.url}>The video</a>
+                    </li>
+                  )}
+                  {matter && (
+                    <li>
+                      <a href={new URL(matter, site.url).href}>Its web page</a>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            ) : (
+              <form method="post" action={action('release')} class="grid content-start gap-2">
+                <h3 class="font-semibold">Approve and publish</h3>
+                <input type="hidden" name="build" value={v.pkg.mp4Sha} />
+                <input type="hidden" name="title" value={title} />
+                <input type="hidden" name="release" value={rel.releaseSha ?? ''} />
+                {rel.started ? (
+                  <>
+                    <ol class="grid list-decimal gap-1 pl-5 text-sm" data-steps>
+                      {rel.steps.map((s, n) => (
+                        <li
+                          class={
+                            s.done
+                              ? 'text-success'
+                              : n === current && releasing
+                                ? 'font-medium'
+                                : n === current && rel.stopped
+                                  ? 'text-destructive'
+                                  : 'text-muted-foreground'
+                          }
+                        >
+                          {s.label}:{' '}
+                          {s.done
+                            ? 'done'
+                            : n === current && releasing
+                              ? 'in progress'
+                              : n === current && rel.stopped
+                                ? 'stopped'
+                                : 'waiting'}
+                        </li>
+                      ))}
+                    </ol>
+                    {!running && (
+                      <fieldset class="grid gap-1 text-sm">
+                        <p class={`[overflow-wrap:anywhere] ${rel.stopped ? 'text-destructive' : ''}`}>
+                          {rel.stopped ? `Stopped: ${rel.stopped}` : 'Approved, and not finished yet.'}
+                        </p>
+                        <label class="grid gap-1">
+                          Your name
+                          <input class={input} name="by" value={me} required autocomplete="name" />
+                        </label>
+                        <button class={button}>Try again</button>
+                      </fieldset>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <fieldset class="grid gap-1 text-sm" disabled={!!releaseWhy || running}>
+                      <legend class={small}>
+                        {releasedShorts > 0
+                          ? 'Every item, watched on this build and each Short:'
+                          : 'Every item, watched on this build:'}
+                      </legend>
+                      {releaseChecks.map((item, i) => (
+                        <label class="flex gap-2">
+                          <input type="checkbox" name="check" value={String(i)} required />
+                          <span>{item}</span>
+                        </label>
+                      ))}
+                      <label class="mt-1 grid gap-1">
+                        Your name
+                        <input class={input} name="by" value={me} required autocomplete="name" />
+                      </label>
+                      <p>
+                        Makes the video
+                        {releasedShorts > 0 && `, its ${releasedShorts} Short${releasedShorts === 1 ? '' : 's'}`} and
+                        its web page public.
+                      </p>
+                      <button class={button}>Approve and publish</button>
+                    </fieldset>
+                    {releaseWhy && <p class={small}>{releaseWhy}</p>}
+                  </>
+                )}
+              </form>
+            )}
+
+            <form method="post" action={action('request-changes')} class="grid content-start gap-2">
+              <h3 class="font-semibold">Send back with notes</h3>
+              <input type="hidden" name="build" value={v.pkg.mp4Sha} />
+              <fieldset class="grid gap-1 text-sm" disabled={!!why(v.can.requestChanges)}>
+                <label class="grid gap-1">
+                  One note per line; a line may start with [m:ss sc20 s31]
+                  <textarea id="notes" class={`${input} min-h-32 font-mono`} name="notes" required />
+                </label>
+                <button type="button" class={button} id="stamp">
+                  Note at current time
+                </button>
+                <label class="grid gap-1">
+                  Your name
+                  <input class={input} name="by" value={me} required autocomplete="name" />
+                </label>
+                <button class={button}>Send it back</button>
+              </fieldset>
+              {why(v.can.requestChanges) && <p class={small}>{why(v.can.requestChanges)}</p>}
+            </form>
+          </div>
+        </section>
+
+        <details class={`${card} mt-6`}>
+          <summary class="cursor-pointer">
+            <h2 class={`${h2} inline`}>By hand</h2>
+          </summary>
+          <div class="mt-3 grid gap-6 md:grid-cols-2">
             <form method="post" action={action('approve')} class="grid gap-2">
               <h3 class="font-semibold">Approve this build</h3>
               <input type="hidden" name="build" value={v.pkg.mp4Sha} />
@@ -206,33 +413,6 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
               {why(v.can.approve) && <p class={small}>{why(v.can.approve)}</p>}
             </form>
 
-            <form method="post" action={action('request-changes')} class="grid gap-2">
-              <h3 class="font-semibold">Request changes</h3>
-              <input type="hidden" name="build" value={v.pkg.mp4Sha} />
-              <fieldset class="grid gap-1 text-sm" disabled={!!why(v.can.requestChanges)}>
-                <label class="grid gap-1">
-                  One note per line; a line may start with [m:ss sc20 s31]
-                  <textarea id="notes" class={`${input} min-h-32 font-mono`} name="notes" required />
-                </label>
-                <button type="button" class={button} id="stamp">
-                  Note at current time
-                </button>
-                <label class="grid gap-1">
-                  Your name
-                  <input class={input} name="by" value={me} required autocomplete="name" />
-                </label>
-                <button class={button}>Send it back</button>
-              </fieldset>
-              {why(v.can.requestChanges) && <p class={small}>{why(v.can.requestChanges)}</p>}
-            </form>
-          </div>
-        </section>
-
-        <section class={`${card} mt-6`} aria-labelledby="publish">
-          <h2 id="publish" class={h2}>
-            Publish
-          </h2>
-          <div class="grid gap-6 md:grid-cols-2">
             {[
               [
                 'accept-draft',
@@ -260,9 +440,9 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
                 v.state?.id ? true : 'nothing uploaded yet',
               ],
             ].map(([a, label, help, can]) => (
-              <form method="post" action={action(a as string)} class="grid gap-1 text-sm">
+              <form method="post" action={action(a as string)} class="grid content-start gap-1 text-sm">
                 <input type="hidden" name="build" value={v.pkg!.mp4Sha} />
-                <fieldset class="grid gap-1" disabled={can !== true || job?.state === 'running'}>
+                <fieldset class="grid gap-1" disabled={can !== true || running}>
                   <p class={small}>{help}</p>
                   <div class="flex flex-wrap items-center gap-2">
                     <input class={input} name="by" value={me} required aria-label="Your name" />
@@ -276,7 +456,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
               <h3 class="font-semibold">Go live</h3>
               <input type="hidden" name="build" value={v.pkg.mp4Sha} />
               <input type="hidden" name="title" value={title} />
-              <fieldset class="grid gap-2" disabled={!!why(v.can.goLive) || job?.state === 'running'}>
+              <fieldset class="grid gap-2" disabled={!!why(v.can.goLive) || running}>
                 <label class="flex items-center gap-2">
                   <input type="radio" name="when" value="now" required /> Public now
                 </label>
@@ -298,7 +478,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
               {why(v.can.goLive) && <p class={small}>{why(v.can.goLive)}</p>}
             </form>
           </div>
-        </section>
+        </details>
       </>
     )
   }
@@ -436,5 +616,17 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
       }
     }),
   );
-  if (document.querySelector('[data-job="running"]')) setTimeout(() => location.reload(), 5000);
+  // reloaded only when the job or the release steps read differently: a long release leaves the focus and the player alone
+  const progress = (d: Document) =>
+    [...d.querySelectorAll('[data-job], [data-steps]')].map((e) => e.textContent?.replace(/\s+/g, ' ')).join('|');
+  const poll = async () => {
+    try {
+      const html = await (await fetch(location.href)).text();
+      if (progress(new DOMParser().parseFromString(html, 'text/html')) !== progress(document)) return location.reload();
+    } catch {
+      // the dev server is restarting: ask again
+    }
+    setTimeout(poll, 5000);
+  };
+  if (document.querySelector('[data-job="running"]')) setTimeout(poll, 5000);
 </script>

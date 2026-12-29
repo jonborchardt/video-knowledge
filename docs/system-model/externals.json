@@ -29,7 +29,7 @@
         "only a person decides (automated: refused; the tick's go-live runs by the deciding person's name); a live video is never replaced, and one taken down is never requested again",
         "a fixture topic's output goes unlisted at most, never public"
       ],
-      "enabledBy": "enabled.work (upload), enabled.tick (go-live or schedule)",
+      "enabledBy": "a person's Approve and publish (go-live); unattended: enabled.work (upload), enabled.tick (go-live or schedule)",
       "readiness": ["youtube-upload", "youtube-go-live"],
       "testDouble": "YOUTUBE_FAKE",
       "attachesTo": ["yt"]
@@ -98,21 +98,21 @@
       "direction": "out (SSML) and in (WAV narration)",
       "protocol": "microsoft-cognitiveservices-speech-sdk, in a worker process (npm run tts-azure)",
       "secrets": ["AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"],
-      "verbs": ["npm run video -- final --approved-by <person>"],
-      "note": "final re-narrates the accepted draft's words in the neural voice; the draft used edge-tts",
-      "enabledBy": "runs inside a story run after the draft is accepted",
+      "verbs": ["npm run video -- narrate | spike", "npm run video -- final --approved-by <person>"],
+      "note": "the default voice of every new video but a fixture's; final re-narrates an older edge draft",
+      "enabledBy": "every render of a new video",
       "readiness": [],
       "attachesTo": ["build"]
     },
     {
       "id": "edge-tts",
-      "name": "Microsoft Edge TTS (draft voice)",
+      "name": "Microsoft Edge TTS (fixture and old drafts)",
       "owner": "video",
       "direction": "out (text) and in (audio, word timings)",
       "protocol": "edge_tts.py through VK_PYTHON; no key; throttled by the service",
       "secrets": [],
       "verbs": ["npm run video -- narrate | spike"],
-      "enabledBy": "every draft render",
+      "enabledBy": "a fixture topic's render, or an older draft that names edge",
       "readiness": [],
       "attachesTo": ["render"]
     },
@@ -162,11 +162,15 @@
       "direction": "out (git push triggers the host's own deploy) and in (links -- live probes the public URL)",
       "protocol": "wrangler.jsonc: build npm run build, assets ./dist; the host deploys on push",
       "secrets": ["none in .env; the host holds its own"],
-      "verbs": ["npm run run -- launch <topic> <story-id>", "npm run links -- live <topic> <story-id>"],
+      "verbs": [
+        "npm run run -- release <topic> <story-id>",
+        "npm run run -- launch <topic> <story-id>",
+        "npm run links -- live <topic> <story-id>"
+      ],
       "guards": [
         "the launch job stages only the story's folder, the topic's top-level files and the site outputs; deploy-timeout after launch.deployTimeoutMinutes, written once"
       ],
-      "enabledBy": "enabled.work (launch), launch.push",
+      "enabledBy": "launch.push; a person's Approve and publish, or enabled.work (launch)",
       "readiness": ["cloudflare-deploy-probe"],
       "attachesTo": ["launch"]
     },
@@ -177,7 +181,7 @@
       "direction": "out (push) and the Actions run: npm ci, validate, audit, browser tests on three engines, deploy the Pages mirror under /video-knowledge/ with DEPLOY_TARGET=pages",
       "protocol": "git over HTTPS; .github/workflows/pages.yml",
       "secrets": ["the git credential the person configured"],
-      "verbs": ["git push (the launch job or a person)"],
+      "verbs": ["git push (the release command, the launch job or a person)"],
       "enabledBy": "launch.push",
       "readiness": [],
       "attachesTo": ["launch"]

@@ -29,6 +29,11 @@
 //   launch <topic> <story-id>          the launch job by hand (what the work plane runs once the release group is live and
 //                                      verified): report seed, brand, build, links freeze, validate, commit, push, resumable
 //                                      from its record under .automation/launch/; clears the launch's halt first.
+//   release <topic> <story-id> --release <releaseSha> --by "<name>"
+//                                      the review page's Approve and publish by hand: the person's ok on that exact
+//                                      release, the launch, then the video, its Shorts and the site's last update, a pass
+//                                      a minute until everything is public. Run it again to resume. Exit 0 done, 1
+//                                      halted, 2 refused (nothing written).
 //   probe <topic> <story-id>           the tick's deploy step for one launch by hand: the page read once; live, the social
 //                                      step by policy and the launch mail, once each
 //   settle <topic> <story-id> [--by <actor>]
@@ -68,6 +73,7 @@ import { renderStatus, statusOf } from './status';
 import { tick } from './tick';
 import { type Job, type JobKind, launchDeps, nextJob, scheduleText, work } from './work';
 import { launch, probeLaunches, readLaunch } from './launch';
+import { releaseByPerson } from './person-release';
 import { runCli } from '../../shared/cli';
 import { envFor } from './steps';
 import { settleFinished } from './resume';
@@ -170,6 +176,28 @@ switch (verb) {
     for (const line of actions) console.log(line);
     const rec = readLaunch(topic, storyId, ROOT);
     console.log(rec ? `liveAt ${rec.liveAt} posted ${rec.posted} emailed ${rec.emailed}` : 'no launch record');
+    break;
+  }
+  case 'release': {
+    const [topic, storyId] = rest;
+    const sha = flag('--release');
+    if (!topic || !storyId || !sha) die(usage());
+    const r = await releaseByPerson(
+      topic,
+      storyId,
+      loadAutomation(ROOT),
+      { by: flag('--by') ?? '', release: sha! },
+      {
+        launch: launchDeps(ROOT),
+        run: (cli, args) => runCli(cli, args, { cwd: ROOT, env: envFor(cli, args, process.env) }),
+        mail: mailConfigFromEnv() ? cliMailer(ROOT) : null,
+        log: (line) => console.log(line),
+      },
+      ROOT,
+    );
+    if (r.outcome === 'refused') die(`refused: ${r.why}`);
+    if (r.outcome === 'halted') die(`stopped: ${r.why}`, 1);
+    console.log(`released ${topic} ${storyId}`);
     break;
   }
   case 'settle': {

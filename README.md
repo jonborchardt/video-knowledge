@@ -58,7 +58,8 @@ The repository is run by orch: each job works on its own branch and must pass th
 (today `npm run check` and `npm run build`); it also runs the tests for what it changes and `npm run format:check`.
 `main` is protected on GitHub: the CI check `build` (`.github/workflows/pages.yml`) must pass on an up-to-date branch,
 and force-push and deletion are refused. There is no pull-request rule, so a direct push is refused unless that exact
-commit already carries a passing `build`; a change reaches `main` through a pull request. A second workflow,
+commit already carries a passing `build`; a code change reaches `main` through a pull request. Only a repository
+administrator bypasses this, which is how a release's own commit lands. A second workflow,
 `.github/workflows/ci.yml` (CI, the job `fast`), runs the quick checks on every pull request, drafts included; `build`
 waits until a pull request is ready for review, and stays the one check `main` requires.
 
@@ -275,8 +276,8 @@ animation), and per-scene `options` (layout choices, never figures). Narration i
 voice, rate and text, with the measured duration and word boundaries in `narration.json`. Providers: `edge`
 (Microsoft neural voices through `pip install edge-tts`, free, draft only: no licence for published media) and
 `azure` (the same neural voices through Azure AI Speech, commercial terms; `AZURE_SPEECH_KEY` and
-`AZURE_SPEECH_REGION` in the gitignored `.env`; this is the release voice: `npm run video -- final` re-narrates an
-accepted draft with it) and `openai` (commercial terms; `OPENAI_API_KEY`, word timestamps from its transcription of
+`AZURE_SPEECH_REGION` in the gitignored `.env`; this is the release voice, which `video init` writes for every new video but a fixture's;
+`npm run video -- final` re-narrates an older `edge` draft with it) and `openai` (commercial terms; `OPENAI_API_KEY`, word timestamps from its transcription of
 the output, cost estimated in the manifest). The timeline tiles the scenes by the measured audio, never by the word-count estimate, resolves
 every cue to the frame its word is spoken on, and reads each cited excerpt from the corpus. The composition is
 Remotion (React components in `src/modules/video/remotion/scenes/`; the closed kind records in `src/modules/video/kinds.ts`, with
@@ -450,20 +451,26 @@ choices (tags, a better title, a hand-made thumbnail). `npm run publish -- <verb
 the `metadata` block may be hand-edited. Builds are named by the mp4 sha the QA checked, metadata by the sha of the
 composed title, description, tags and thumbnail sha, so a thumbnail swap is an `updated` event, never a re-render.
 
+**The one button.** A finished video narrates in the release voice and is packaged as the release build, so releasing it
+is one act: open its review page, type your name and press **Approve and publish**. It approves the video, its Shorts and
+its web page, and takes all of them live in order (`npm run run -- release <topic> <story-id> --release <releaseSha> --by "<name>"` is the same
+thing by hand). Keep the dev server running until the page says Released; **Try again** resumes a release that stopped.
+
 **The review page.** On the dev server, `/<topic>/review/<slug>` (or `/<topic>/review/<slug>/shorts/<short>` for a
 Short; the board's "Watch and review" link) plays the packaged build streamed from disk (it is never copied into the
 site or git), lists every failed QA check, validation issue, review finding and pacing warning with a link to its moment,
-and does every step below from buttons: approve (every checklist item ticked, a person's name), request changes (one
-note per line, `[m:ss sc20 s31]` places it; "Note at current time" stamps the player's position), accept a draft
-(`video final`), upload privately, push, sync, verify, go live now or at a time (a confirmation box). Each form carries the
+and offers **Approve and publish** (above; it needs every checklist item ticked) and **Send back with
+notes** (one note per line, `[m:ss sc20 s31]` places it; "Note at current time" stamps the player's position). It also
+plays the Shorts and links a preview of the web page. **By hand** holds the single steps below: approve one build, accept a
+draft (`video final`), upload privately, push, sync, verify, go live now or at a time (a confirmation box). Each form carries the
 build it judged and is refused if a newer build was packaged since. Long verbs run the CLI in the background; the page
 shows the job and its log. A change request (`request-changes`) moves the row to "changes requested" and its
 send-back prompt carries the notes; an approval binds the build **and** the title, so a new render or a changed title
 asks again. No automated run approves or goes live.
 
-The flow, as the board's next step walks it (every step is one `npm run publish -- <verb> <topic> <story-id>`):
+The same flow by hand, as the board's next step walks it (every step is one `npm run publish -- <verb> <topic> <story-id>`):
 
-1. Draft packaged: `upload` sends `video/review/<slug>-review-private.mp4` to YouTube **privately** with the title-card
+1. Draft packaged (a fixture, or a video narrated with `edge` before the release voice became the default): `upload` sends `video/review/<slug>-review-private.mp4` to YouTube **privately** with the title-card
    thumbnail and the captions, and records `uploaded`.
 2. Watch it with `checklist.md`; `npm run video -- final --approved-by "<name>"` accepts the draft (recorded as
    `approved` for the draft build) and packages the release build.
@@ -485,7 +492,8 @@ Shorts are made and approved before the full video launches, and they launch tog
 Shorts right after (`go-live` refuses a Short before its video). Its description links the full video once that is live
 (so its metadata is pushed once more); the related video is set in YouTube Studio (the API has no field for it).
 
-**The release loop (Milestone 2).** After `packaged`, `npm run run -- story` continues on its own: under
+**The release loop (Milestone 2).** After `packaged`, `npm run run -- story` continues on its own. A new video is already
+the release build and goes straight to the Shorts; only a draft build (a fixture, an older `edge` draft) is reviewed first: under
 `automation.json` `review.draft: person` or `shadow` it uploads the draft privately and emails you the link, the
 checklist and the findings at their moment (under `shadow` an agent reviews the same draft from its frames and QA
 report; its notes ride in the mail for comparison and its verdict decides nothing); you accept on the review page
@@ -495,8 +503,8 @@ privately, pushes, verifies, rewrites `video/review/release-manifest.json` (ever
 article's release sha, the public URLs, the calls to action with paid links numbered, the institution, the composed
 X post, `releaseSha` over what you approve) and runs `publish request --channel email`, which writes
 `approval-requested` and sends one email that is the whole publication, with the reply lines (`OK`, `OK at
-<when>`, `CHANGES:`, `PAID OK`). Nothing goes public from any of this; approval and go-live stay yours: your reply
-(or the review page, or the CLI) is the decision. `APPROVAL_SECRET` in `.env` (16+ characters) signs the request id.
+<when>`, `CHANGES:`, `PAID OK`). Nothing goes public from any of this; approval and go-live stay yours: **Approve and publish** on
+the review page (or your reply, or the CLI) is the decision. `APPROVAL_SECRET` in `.env` (16+ characters) signs the request id.
 `show --json` prints every output's state with its structured step (`verb`, `actor`) and the open request.
 
 **Replying (phase 3).** The tick reads the mailbox and applies your reply to the request thread once, through
@@ -515,10 +523,11 @@ once the page carries it. The Shorts are approved with it and go live from the t
 tick (a fresh mail); a second expiry is yours (`request-expired`). By hand the same verb reads
 `npm run publish -- decide <topic> <story-id> --request <id> --by "<name>" --verdict ok|schedule|changes [--at <ISO>] [--note ... [--at-seconds n] [--scene id] [--sentence id]] [--paid <cta id>] --via cli`.
 
-**After the decision (phase 3).** On your `OK` (or, for a scheduled or hand go-live, once the video is live and
+**After the decision (phase 3).** The button runs what follows in one process and then updates the site once more. By
+email, the work plane and the tick do it: on your `OK` (or, for a scheduled or hand go-live, once the video is live and
 verified), the work plane runs the launch job (`npm run run -- launch <topic> <story-id>` by hand): `report -- seed`,
 `brand`, `build`, `links freeze`, `validate`, a commit of the story and the site outputs, `git push origin main`
-(refused by the protected `main`; see How changes land), each step recorded in `.automation/launch/<topic>--<slug>.json`
+(accepted because a repository administrator bypasses the protection; see How changes land), each step recorded in `.automation/launch/<topic>--<slug>.json`
 so a crashed launch resumes at its step and never commits or pushes twice. The tick then probes the deploy once per pass
 (`npm run links -- live <topic> <story-id>`: the matter page answers 200 with the video's id and the path is frozen);
 for an `OK` it first runs any step the output still owes (a read-back after a paid link's push), then `publish go-live`
@@ -607,7 +616,8 @@ A verification never changes the output's status or hides a failure.
 
 The route when the API keeps a video private, or by choice. In this order:
 
-1. `npm run video -- final <topic> <story-id> --approved-by "<name>"` makes the release build.
+1. A new video is already packaged as the release build. An older `edge` draft:
+   `npm run video -- final <topic> <story-id> --approved-by "<name>"` makes it.
 2. `npm run publish -- show <topic> <story-id>` prints the title, the tags and the `description:` block to paste.
 3. In YouTube Studio, on the institution's channel, upload exactly `video/review/<slug>.mp4` as **Private**. Paste the
    title, description and tags. Set the thumbnail to `video/review/thumbnail.png`. Under Subtitles, upload
