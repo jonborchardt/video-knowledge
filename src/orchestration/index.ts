@@ -38,7 +38,7 @@ export {
 } from './research';
 export { type HaltCause, HALT_CAUSE_MEANING, HALT_CAUSE_OF, HALT_CAUSES, haltCause } from './halt-cause';
 // The one-button release as the review page reads it; the command itself (run/person-release.ts) is the CLI's.
-export { type ReleaseStepId, type ReleaseView, releaseView } from './run/release-view';
+export { checkoutProblem, releaseView } from './run/release-view';
 export { RUN_HALT_KINDS } from './run/journal';
 export { type StatusRow, statusOf } from './run/status';
 export { type AutomationView, automationView } from './run/view';

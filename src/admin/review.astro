@@ -10,12 +10,21 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Base from '../layouts/Base.astro';
 import { noteLine, stampOf } from '../modules/publishing';
-import { jobStatus, type Finding, matterPathOf, reviewMediaHref, reviewView, storyIdOfPath } from '../modules/website';
-import { releaseView } from '../orchestration';
+import {
+  jobStatus,
+  type Finding,
+  matterPathOf,
+  releaseChecklist,
+  reviewMediaHref,
+  reviewView,
+  storyIdOfPath,
+} from '../modules/website';
+import { checkoutProblem, releaseView } from '../orchestration';
+import { loadAutomation } from '../shared/automation';
 import { site } from '../config/site';
 import { publicTopicNames } from '../modules/evidence';
 import { approvable } from './review-action';
-import { scriptDir, storySlug } from '../shared/io';
+import { ROOT, scriptDir, storySlug } from '../shared/io';
 import { href } from '../lib/url';
 
 const { topic = '', path = '' } = Astro.params;
@@ -55,8 +64,15 @@ const releasing = rel.running || (running && job?.label === 'release');
 // only a topic the site builds has a page to preview (a fixture topic has none here)
 const matter = publicTopicNames().includes(topic) ? matterPathOf(topic, storyId) : null;
 const previews = v.shorts.filter((s) => s.status !== 'not-packaged');
+const releaseChecks = releaseChecklist(topic, storyId, rel.outputs);
 const releasedShorts = rel.outputs.filter((id) => id.startsWith('short:')).length;
-const releaseWhy = rel.can !== true ? rel.can : approvable(v) ? null : String(v.can.approve);
+const git = (args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+// why the button is off, the reason a person can act on first: the build itself, then the uploads, then this checkout
+const releaseWhy = rel.running
+  ? String(rel.can)
+  : !approvable(v)
+    ? `${v.can.approve}${v.pkg?.status === 'draft' ? ' (under By hand)' : ''}`
+    : (why(rel.can) ?? checkoutProblem(topic, storyId, loadAutomation(ROOT), git));
 const current = rel.steps.findIndex((s) => !s.done);
 const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at.scene, s.id]));
 ---
@@ -90,7 +106,22 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
         </p>
       )
     }
-    {v.state && <p class={small}>Next: {v.state.next}</p>}
+    {
+      v.state && (
+        <p class={small}>
+          Next:{' '}
+          {v.parent || rel.started ? (
+            v.state.next
+          ) : releaseWhy ? (
+            releaseWhy
+          ) : (
+            <>
+              watch {v.state.url ? <a href={v.state.url}>the private upload</a> : 'it'}, then Approve and publish below.
+            </>
+          )}
+        </p>
+      )
+    }
     {
       v.request && (
         <p class={small}>
@@ -238,7 +269,8 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
               <div class="grid content-start gap-2">
                 <h3 class="font-semibold">Released with its video</h3>
                 <p class="text-sm">
-                  Approve both on the page of <a href={page(v.parent.path)}>{v.parent.title}</a>.
+                  {v.state?.live ? 'It is live. Its video: ' : 'Approve it with its video, on the page of '}
+                  <a href={page(v.parent.path)}>{v.parent.title}</a>.
                 </p>
               </div>
             ) : rel.done ? (
@@ -252,7 +284,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
                   )}
                   {matter && (
                     <li>
-                      <a href={`${site.url}${matter}`}>Its web page</a>
+                      <a href={new URL(matter, site.url).href}>Its web page</a>
                     </li>
                   )}
                 </ul>
@@ -265,7 +297,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
                 <input type="hidden" name="release" value={rel.releaseSha ?? ''} />
                 {rel.started ? (
                   <>
-                    <ol class="grid list-decimal gap-1 pl-5 text-sm">
+                    <ol class="grid list-decimal gap-1 pl-5 text-sm" data-steps>
                       {rel.steps.map((s, n) => (
                         <li
                           class={
@@ -273,16 +305,25 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
                               ? 'text-success'
                               : n === current && releasing
                                 ? 'font-medium'
-                                : 'text-muted-foreground'
+                                : n === current && rel.stopped
+                                  ? 'text-destructive'
+                                  : 'text-muted-foreground'
                           }
                         >
-                          {s.label}: {s.done ? 'done' : n === current && releasing ? 'in progress' : 'waiting'}
+                          {s.label}:{' '}
+                          {s.done
+                            ? 'done'
+                            : n === current && releasing
+                              ? 'in progress'
+                              : n === current && rel.stopped
+                                ? 'stopped'
+                                : 'waiting'}
                         </li>
                       ))}
                     </ol>
                     {!running && (
                       <fieldset class="grid gap-1 text-sm">
-                        <p class="[overflow-wrap:anywhere]">
+                        <p class={`[overflow-wrap:anywhere] ${rel.stopped ? 'text-destructive' : ''}`}>
                           {rel.stopped ? `Stopped: ${rel.stopped}` : 'Approved, and not finished yet.'}
                         </p>
                         <label class="grid gap-1">
@@ -296,11 +337,15 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
                 ) : (
                   <>
                     <fieldset class="grid gap-1 text-sm" disabled={!!releaseWhy || running}>
-                      <legend class={small}>Every item, watched on this build:</legend>
-                      {v.pkg.checklist.map((item, i) => (
+                      <legend class={small}>
+                        {releasedShorts > 0
+                          ? 'Every item, watched on this build and each Short:'
+                          : 'Every item, watched on this build:'}
+                      </legend>
+                      {releaseChecks.map((item, i) => (
                         <label class="flex gap-2">
                           <input type="checkbox" name="check" value={String(i)} required />
-                          <span>{item.replace(/^- \[ \] /, '')}</span>
+                          <span>{item}</span>
                         </label>
                       ))}
                       <label class="mt-1 grid gap-1">
@@ -320,7 +365,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
               </form>
             )}
 
-            <form method="post" action={action('request-changes')} class="grid gap-2">
+            <form method="post" action={action('request-changes')} class="grid content-start gap-2">
               <h3 class="font-semibold">Send back with notes</h3>
               <input type="hidden" name="build" value={v.pkg.mp4Sha} />
               <fieldset class="grid gap-1 text-sm" disabled={!!why(v.can.requestChanges)}>
@@ -395,7 +440,7 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
                 v.state?.id ? true : 'nothing uploaded yet',
               ],
             ].map(([a, label, help, can]) => (
-              <form method="post" action={action(a as string)} class="grid gap-1 text-sm">
+              <form method="post" action={action(a as string)} class="grid content-start gap-1 text-sm">
                 <input type="hidden" name="build" value={v.pkg!.mp4Sha} />
                 <fieldset class="grid gap-1" disabled={can !== true || running}>
                   <p class={small}>{help}</p>
@@ -571,5 +616,17 @@ const sentenceStarts = JSON.stringify(v.sentences.map((s) => [s.at.seconds, s.at
       }
     }),
   );
-  if (document.querySelector('[data-job="running"]')) setTimeout(() => location.reload(), 5000);
+  // reloaded only when the job or the release steps read differently: a long release leaves the focus and the player alone
+  const progress = (d: Document) =>
+    [...d.querySelectorAll('[data-job], [data-steps]')].map((e) => e.textContent?.replace(/\s+/g, ' ')).join('|');
+  const poll = async () => {
+    try {
+      const html = await (await fetch(location.href)).text();
+      if (progress(new DOMParser().parseFromString(html, 'text/html')) !== progress(document)) return location.reload();
+    } catch {
+      // the dev server is restarting: ask again
+    }
+    setTimeout(poll, 5000);
+  };
+  if (document.querySelector('[data-job="running"]')) setTimeout(poll, 5000);
 </script>

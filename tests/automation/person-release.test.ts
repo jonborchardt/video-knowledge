@@ -112,6 +112,15 @@ describe('releaseByPerson', () => {
     expect(c.origin.git('status', '--porcelain')).toBe('');
   }, 300_000);
 
+  it('an output not uploaded yet names the run that also makes the Shorts, never its own upload', () => {
+    const c = scenario();
+    const file = join(c.s.f.dir, 'publish.json');
+    const ledger = JSON.parse(readFileSync(file, 'utf8'));
+    ledger.outputs.youtube.events = [];
+    writeFileSync(file, JSON.stringify(ledger));
+    expect(c.view().can).toMatch(/youtube is not uploaded.*npm run run -- story .*makes the Shorts/);
+  });
+
   it('refuses before writing anything', async () => {
     const c = scenario({ shorts: ['one'] });
     const count = c.s.events().length;

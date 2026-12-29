@@ -730,11 +730,12 @@ describe('launch', () => {
       expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['local.txt', 'remote.txt']));
     }, 120_000);
 
-    it('main moved during validate: the push merges once and lands', async () => {
+    it('main moved during validate: the push merges once, checks the merge and lands', async () => {
       const c = clone();
+      let checks = 0;
       const deps = c.deps({
         validate: () => {
-          moveOrigin(c.bare, 'remote.txt', 'remote');
+          if (++checks === 1) moveOrigin(c.bare, 'remote.txt', 'remote');
           return { ok: true, output: '' };
         },
       });
@@ -743,6 +744,32 @@ describe('launch', () => {
       expect(r.outcome).toBe('done');
       expect(c.originHead()).toBe(r.record!.pushed);
       expect(r.record!.committed).toBe(r.record!.pushed);
+      expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['remote.txt', 'public-urls.json']));
+      expect(checks).toBe(2);
+    }, 120_000);
+
+    it('a push that failed, resumed after main moved: a merge that fails the checks is never pushed', async () => {
+      const c = clone();
+      let offline = true;
+      let ok = true;
+      const deps = c.deps({
+        git: (args: string[]) => {
+          if (offline && args[0] === 'push') throw new Error('no network');
+          return c.git(...args);
+        },
+        validate: () => ({ ok, output: 'two changes that only fail together' }),
+      });
+      expect((await launch(c.f.topic, c.f.story, a, deps, c.f.root)).outcome).toBe('halted');
+      offline = false;
+      ok = false;
+      moveOrigin(c.bare, 'remote.txt', 'remote');
+      const before = c.originHead();
+      const r = await launch(c.f.topic, c.f.story, a, deps, c.f.root);
+      expect(r.outcome).toBe('halted');
+      expect(r.halt?.why).toMatch(/validate failed.*only fail together/);
+      expect(c.originHead()).toBe(before);
+      ok = true;
+      expect((await launch(c.f.topic, c.f.story, a, deps, c.f.root)).outcome).toBe('done');
       expect(filesOn(c.bare)).toEqual(expect.arrayContaining(['remote.txt', 'public-urls.json']));
     }, 120_000);
 
@@ -794,6 +821,21 @@ describe('launch', () => {
       expect(launchTreeProblem('test-fixture', a, (args) => c.git(...args))).toMatch(/dirty outside/);
     }, 120_000);
 
+    it('a file staged while the checks run is left staged, never in the release commit', async () => {
+      const c = clone();
+      const deps = c.deps({
+        validate: () => {
+          writeFileSync(join(c.f.root, 'draft.ts'), 'half finished');
+          c.git('add', '--', 'draft.ts');
+          return { ok: true, output: '' };
+        },
+      });
+      expect((await launch(c.f.topic, c.f.story, a, deps, c.f.root)).outcome).toBe('done');
+      expect(filesOn(c.bare)).not.toContain('draft.ts');
+      expect(filesOn(c.bare)).toContain('public-urls.json');
+      expect(c.git('diff', '--cached', '--name-only').trim()).toBe('draft.ts');
+    }, 120_000);
+
     it('another branch, or any other unrelated file, refuses', () => {
       const c = clone();
       const git = (args: string[]) => c.git(...args);
@@ -842,6 +884,20 @@ describe('launch', () => {
       expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
       expect(c.ran).toHaveLength(4);
       expect(c.commits()).toBe(count);
+    }, 120_000);
+
+    it('a moved main that fails the checks is never pushed, however often it is tried', async () => {
+      const c = await launched();
+      writeFileSync(join(c.f.dir, 'publish.json'), `${readFileSync(join(c.f.dir, 'publish.json'), 'utf8')}\n`);
+      moveOrigin(c.bare, 'other.txt', 'x');
+      const head = c.originHead();
+      const failing = { ...clean(c), validate: () => ({ ok: false, output: 'a test failed' }) };
+      for (let i = 0; i < 2; i++) {
+        expect(await refreshSite(c.f.topic, c.f.story, a, failing, c.f.root)).toMatch(/validate failed: a test failed/);
+        expect(c.originHead()).toBe(head);
+      }
+      expect(await refreshSite(c.f.topic, c.f.story, a, clean(c), c.f.root)).toBeNull();
+      expect(readLaunch(c.f.topic, c.f.story, c.f.root)!.refreshed).toBe(c.originHead());
     }, 120_000);
 
     it('a failing build, or a checkout on another branch, reports why and pushes nothing', async () => {

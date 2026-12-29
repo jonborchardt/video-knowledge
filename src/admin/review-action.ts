@@ -11,7 +11,7 @@ import { ROOT, scriptDir } from '../shared/io';
 import { runCli } from '../shared/cli';
 import { approverProblem } from '../shared/approver';
 import { Refusal } from '../shared/refusal';
-import { startJob, type ReviewView, parseNotes, reviewView, storyIdOfPath } from '../modules/website';
+import { startJob, type ReviewView, parseNotes, releaseChecklist, reviewView, storyIdOfPath } from '../modules/website';
 import { releaseView } from '../orchestration';
 import { href } from '../lib/url';
 
@@ -38,7 +38,8 @@ const CAN: Partial<Record<Action, keyof ReviewView['can']>> = {
   'go-live': 'goLive',
 };
 
-/** The build may be approved, or already is (by hand, or by a decision that did not finish). */
+/** The build may be approved, or already is (by hand, or by a decision that did not finish). Read from `can`, not the
+ *  ledger's status: an approved build whose look is stale answers with that, and is not released. */
 export const approvable = (v: ReviewView) => v.can.approve === true || v.can.approve.startsWith('already');
 
 /** `npm run publish -- <args>` in `root`, waited for: the CLI does every check and the ledger write. */
@@ -98,7 +99,7 @@ export async function handle(
           if (field('release') !== rel.releaseSha)
             throw new Refusal('the release changed since this page was loaded: reload it');
           const ticked = form.getAll('check').length;
-          const items = view.pkg!.checklist.length;
+          const items = releaseChecklist(topic, storyId, rel.outputs, root).length;
           if (ticked < items) throw new Refusal(`${ticked} of ${items} checklist items ticked: every one is needed`);
           if (!approvable(view)) throw new Refusal(String(view.can.approve));
         }

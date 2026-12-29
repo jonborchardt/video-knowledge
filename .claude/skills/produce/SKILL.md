@@ -78,7 +78,7 @@ files for a person and renders nothing),
 `src/modules/evidence/briefs/evidence.md` agent (if it records nothing for a gap, Stop), the article's `review-pending`
 after its text review is `npm run article -- frames` then a fresh `page-review.md` agent that wrote none of the text
 (a `stop:` from it names a renderer or editorial defect for a person), `look-stale` at `packaged` is
-a person's `video final` (a new video already narrates in the Azure release voice and packages as the release build) (finish, and say so). The caps are the runner's too (`automation.json` `runs`: 60 loop
+a person's `video final` (finish, and say so). The caps are the runner's too (`automation.json` `runs`: 60 loop
 iterations, 3 graphics revisions per scene (after the third, the builder may draw the scene as labelled text, and the
 report says so), 3 QA fixes, the same `next` three times with nothing changed): each one hit is a Stop naming the cap.
 

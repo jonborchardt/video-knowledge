@@ -1,5 +1,6 @@
-// The review package: everything a person needs to upload the rendered MP4 to YouTube (privately for a draft build, publicly
-// once the build report says narration and music are cleared, which `npm run video -- final` produces) and review it, written to topics/<topic>/scripts/<slug>/video/review/. No API call, no publishing: a folder with the file, the
+// The review package: everything a person needs to upload the rendered MP4 to YouTube (always privately; public only once
+// a person approves the build) and review it, written to topics/<topic>/scripts/<slug>/video/review/. A build whose
+// narration and music are cleared (the build report says so) is the release build. No API call, no publishing: a folder with the file, the
 // paste-ready text (working title, description with measured chapter timestamps and the research sources), the
 // provenance of the voice and the music, the build report and the review checklist. The package says, in every file,
 // which of the two it is: a draft build carries the private banners and the draft-voice check, a release build carries none.

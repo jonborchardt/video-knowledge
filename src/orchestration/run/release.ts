@@ -73,7 +73,7 @@ export function releaseGroup(topic: string, storyId: string, root = ROOT): Relea
 const manifestOf = (topic: string, storyId: string, root: string): ReleaseManifest | null =>
   readJson<ReleaseManifest>(join(scriptDir(topic, storyId, root), 'video', REVIEW_DIR, MANIFEST_FILE));
 
-const automated = (o: GroupOutput) =>
+export const automated = (o: GroupOutput) =>
   o.step.actor === 'automation' || (o.step.actor === 'youtube' && o.step.verb === 'verify');
 
 /** Why the release loop has work on this packaged story now, or null (a person's turn, or nothing left). The work

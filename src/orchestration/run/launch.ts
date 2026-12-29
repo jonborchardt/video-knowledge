@@ -134,14 +134,25 @@ function pullMain(git: Git): void {
   }
 }
 
-/** Pushes `sha` to origin main; when main moved, merges it and pushes the merge once. Returns the sha pushed. */
-export function pushMain(git: Git, sha: string): string {
+/** `npm run validate`: null when it passed, else why not. */
+const validateProblem = (d: Pick<LaunchDeps, 'validate'>): string | null => {
+  const v = d.validate();
+  return v.ok ? null : `npm run validate failed: ${tail(v.output)}`;
+};
+
+/** Pushes `sha` to origin main; when main moved, merges it, validates the merge (nothing has checked it, and a resumed
+ *  push may come days after the checks) and pushes it once. Returns the sha pushed. */
+export function pushMain(d: Pick<LaunchDeps, 'git' | 'validate'>, sha: string): string {
+  const { git } = d;
   const push = (x: string) => (git(['push', 'origin', `${x}:refs/heads/main`]), x);
   try {
     return push(sha);
   } catch {
     pullMain(git);
-    return push(git(['rev-parse', 'HEAD']).trim());
+    const merged = git(['rev-parse', 'HEAD']).trim();
+    const why = merged === sha ? null : validateProblem(d);
+    if (why) throw new Error(`main moved, and with it ${why}`);
+    return push(merged);
   }
 }
 
@@ -295,7 +306,7 @@ export async function launch(
 }
 
 /** One CLI of the sequence: null when it passed, else why not. */
-const cliStep =
+export const cliStep =
   (d: Pick<LaunchDeps, 'run'>) =>
   async (name: string, args: string[]): Promise<string | null> => {
     const label = `npm run ${name} -- ${args.join(' ')}`;
@@ -307,7 +318,8 @@ const cliStep =
     }
   };
 
-/** Commits what the launch owns (launchStaged), when anything changed; returns HEAD. An automated commit: no author line. */
+/** Commits what the launch owns (launchStaged) and nothing else a person has staged, when anything changed; returns HEAD.
+ *  An automated commit: no author line. */
 function commitRelease(
   d: Pick<LaunchDeps, 'git'>,
   topic: string,
@@ -315,15 +327,16 @@ function commitRelease(
   live: boolean,
   root: string,
 ): string {
-  d.git(['add', '-A', '--', ...launchStaged(topic, storyId, root)]);
-  if (d.git(['diff', '--cached', '--name-only']).trim())
-    d.git(['commit', '-q', '-m', `release(${topic}): ${storyId} is ${live ? 'live' : 'releasing'}`]);
+  const paths = launchStaged(topic, storyId, root);
+  d.git(['add', '-A', '--', ...paths]);
+  if (d.git(['diff', '--cached', '--name-only', '--', ...paths]).trim())
+    d.git(['commit', '-q', '-m', `release(${topic}): ${storyId} is ${live ? 'live' : 'releasing'}`, '--', ...paths]);
   return d.git(['rev-parse', 'HEAD']).trim();
 }
 
 /** After everything is live: report seed, brand, build, links freeze, one commit, one push, so the page carries the
  *  publication date and the video's search data. Null when done, else why. No `validate`: the same code and content
- *  passed it minutes earlier, and only the ledger and derived files changed since. */
+ *  passed it minutes earlier, and only the ledger and derived files changed since (a main that moved is validated, pushMain). */
 export async function refreshSite(
   topic: string,
   storyId: string,
@@ -348,7 +361,11 @@ export async function refreshSite(
       branchProblem(a, d.git);
     if (why) return why;
     const sha = commitRelease(d, topic, storyId, true, root);
-    record.refreshed = a.launch.push ? pushMain(d.git, sha) : sha;
+    // a merge an earlier try left here may have failed the checks, or never finished them
+    const merges = a.launch.push && d.git(['rev-list', '--merges', `origin/main..${sha}`]).trim();
+    const unchecked = merges ? validateProblem(d) : null;
+    if (unchecked) return unchecked;
+    record.refreshed = a.launch.push ? pushMain(d, sha) : sha;
     writeLaunch(root, record);
     return null;
   } catch (e) {
@@ -423,10 +440,7 @@ async function launchLocked(
     why ??= await step('branded', () => cli('brand', []));
     why ??= await step('built', () => cli('build', []));
     why ??= await step('frozen', () => cli('links', ['freeze']));
-    why ??= await step('validated', () => {
-      const v = d.validate();
-      return v.ok ? null : `npm run validate failed: ${tail(v.output)}`;
-    });
+    why ??= await step('validated', () => validateProblem(d));
     why ??= branchProblem(a, d.git); // the checks take minutes: a person may have switched branches meanwhile
     if (why) return fail(why);
     try {
@@ -440,7 +454,7 @@ async function launchLocked(
     const branch = branchProblem(a, d.git);
     if (branch) return fail(branch);
     try {
-      record.committed = record.pushed = pushMain(d.git, record.committed);
+      record.committed = record.pushed = pushMain(d, record.committed);
       record.waitingSince = new Date(now()).toISOString();
       save();
     } catch (e) {

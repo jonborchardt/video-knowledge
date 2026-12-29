@@ -455,12 +455,11 @@ composed title, description, tags and thumbnail sha, so a thumbnail swap is an `
 is one act: open its review page, type your name and press **Approve and publish**. It approves the video, its Shorts and
 its web page, and takes all of them live in order (`npm run run -- release <topic> <story-id> --release <releaseSha> --by "<name>"` is the same
 thing by hand). Keep the dev server running until the page says Released; **Try again** resumes a release that stopped.
-The steps below are the parts it runs, and what the page's "By hand" section offers.
 
 **The review page.** On the dev server, `/<topic>/review/<slug>` (or `/<topic>/review/<slug>/shorts/<short>` for a
 Short; the board's "Watch and review" link) plays the packaged build streamed from disk (it is never copied into the
 site or git), lists every failed QA check, validation issue, review finding and pacing warning with a link to its moment,
-and offers two decisions: **Approve and publish** (every checklist item ticked, a person's name) and **Send back with
+and offers **Approve and publish** (above; it needs every checklist item ticked) and **Send back with
 notes** (one note per line, `[m:ss sc20 s31]` places it; "Note at current time" stamps the player's position). It also
 plays the Shorts and links a preview of the web page. **By hand** holds the single steps below: approve one build, accept a
 draft (`video final`), upload privately, push, sync, verify, go live now or at a time (a confirmation box). Each form carries the

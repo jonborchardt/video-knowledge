@@ -13,7 +13,7 @@ import {
   recordUploaded,
   saveLedger,
 } from '../../publishing/publish';
-import { reviewView } from '../review-view';
+import { releaseChecklist, reviewView } from '../review-view';
 import { JOB_FILE, jobStatus, startJob } from '../review-job';
 import { handle, sameOrigin } from '../../../admin/review-action';
 import { storySlug } from '../../../shared/io';
@@ -261,11 +261,16 @@ describe('review actions', () => {
     }));
 
   describe('release (Approve and publish)', () => {
-    /** An uploaded, requested release with one Short and a two-item checklist, and its form as the page posts it. */
+    /** An uploaded, requested release with one Short, two items to tick for the video and one more for the Short, and
+     *  its form as the page posts it. */
     const staged = () => {
       const s = stagedRelease(new Date('2026-10-30T12:00:00Z'));
-      const rp = join(s.f.dir, 'video', 'review', 'review.json');
-      writeFileSync(rp, JSON.stringify({ ...JSON.parse(readFileSync(rp, 'utf8')), checklist: ['a', 'b'] }));
+      const checklist = (dir: string, items: string[]) => {
+        const rp = join(dir, 'video', 'review', 'review.json');
+        writeFileSync(rp, JSON.stringify({ ...JSON.parse(readFileSync(rp, 'utf8')), checklist: items }));
+      };
+      checklist(s.f.dir, ['a', 'b']);
+      checklist(join(s.f.dir, 'shorts', 'one'), ['a', 'b', 'phone size?']);
       const v = reviewView(s.f.topic, s.f.story, s.f.root);
       const base = { by: 'Jon', build: v.pkg!.mp4Sha, title: v.title };
       const sha = s.manifest.releaseSha;
@@ -278,7 +283,7 @@ describe('review actions', () => {
         );
         return { status: res.status, location: decodeURIComponent(res.headers.get('location') ?? '') };
       };
-      const form = (over: Record<string, string> = {}, checks = 2): [string, string][] => [
+      const form = (over: Record<string, string> = {}, checks = 3): [string, string][] => [
         ...Object.entries({ ...base, release: sha, ...over }),
         ...Array.from({ length: checks }, (_, i): [string, string] => ['check', String(i)]),
       ];
@@ -299,7 +304,12 @@ describe('review actions', () => {
       const { s, r, send, form } = staged();
       await run(s.f, async (f) => {
         expect((await send(form({ release: 'other' }))).location).toMatch(/error=the release changed.*reload it/);
-        expect((await send(form({}, 1))).location).toMatch(/error=1 of 2 checklist items ticked/);
+        expect(releaseChecklist(f.topic, f.story, ['youtube', 'short:one'], f.root)).toEqual([
+          'a',
+          'b',
+          expect.stringMatching(/: phone size\?$/),
+        ]);
+        expect((await send(form({}, 2))).location).toMatch(/error=2 of 3 checklist items ticked/);
         expect((await send(form({ by: 'automated: x' }))).location).toMatch(/error=.*person/);
         expect((await send(form(), pathOf(f), 'https://evil.example')).status).toBe(403);
         const short = [...form({ build: 'shortonesha' })].filter(([k]) => k !== 'title');
@@ -307,6 +317,16 @@ describe('review actions', () => {
           /error=a Short is released with its video/,
         );
         expect(r.calls).toEqual([]);
+      });
+    });
+
+    it('a build already approved by hand is released with the button', async () => {
+      const { s, r, send, form } = staged();
+      await run(s.f, async (f) => {
+        recordApproved(f.topic, f.story, { by: 'Jon', checked: 2, root: f.root });
+        expect(reviewView(f.topic, f.story, f.root).can.approve).toBe('already approved');
+        expect((await send(form())).location).toMatch(/ok=release started/);
+        expect(r.calls).toHaveLength(1);
       });
     });
 

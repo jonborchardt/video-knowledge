@@ -301,6 +301,8 @@ Short, then the site's last update. The page lists the steps as they finish.
   twice.
 - It must run on `main`, and takes the repository administrator's push (main's ruleset lets only that role bypass the
   `build` check).
+- It pushes `main` as it stands: commits already on your local `main` go out with the release. A file you only staged
+  never does.
 - The email reply still works, but the tick and the work plane have to run to finish it. While you release by button,
   leave the tick alone.
 - The draft step and `npm run video -- final` remain for fixture topics, older Edge drafts and a stale look.

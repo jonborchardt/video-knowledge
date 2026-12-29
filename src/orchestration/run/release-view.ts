@@ -3,15 +3,16 @@
 // launch record and the run folder's halt; it writes nothing.
 import { join } from 'node:path';
 import { MANIFEST_FILE, REVIEW_DIR, ROOT, readJson, scriptDir, shortOf } from '../../shared/io';
+import type { Automation } from '../../shared/automation';
 import type { ReleaseManifest } from '../../shared/types';
 import { requestOf } from '../../modules/publishing';
 import { type Halt, RUN_DIR, readHalt } from './journal';
-import { announceProblem, launchLockDir, launchStale, notVerified, readLaunch } from './launch';
-import { lockHeld } from './lock';
-import { releaseGroup } from './release';
+import { announceProblem, launchLockDir, launchStale, launchTreeProblem, notVerified, readLaunch } from './launch';
+import { lockHeld, storyRunLive } from './lock';
+import { automated, releaseGroup } from './release';
 import { releaseOf } from './resume';
 
-export type ReleaseStepId = 'approve' | 'deploy' | 'page' | 'video' | 'shorts' | 'site';
+type ReleaseStepId = 'approve' | 'deploy' | 'page' | 'video' | 'shorts' | 'site';
 export interface ReleaseView {
   releaseSha: string | null; // the manifest on disk: what a click binds
   outputs: string[]; // manifest.sequence
@@ -32,6 +33,19 @@ export function releaseHalt(topic: string, storyId: string, root = ROOT): Halt |
 /** The release command's lock: one release of a story at a time. */
 export const releaseLockDir = (topic: string, storyId: string, root = ROOT) =>
   launchLockDir(topic, storyId, root).replace(/\.lock$/, '.release.lock');
+
+/** Why this checkout cannot run a release of the story now, or null: what the command refuses and the page shows first. */
+export function checkoutProblem(
+  topic: string,
+  storyId: string,
+  a: Automation,
+  git: (args: string[]) => string,
+  root = ROOT,
+): string | null {
+  if (!a.launch.push) return 'launch.push is off in automation.json: the page would never be deployed';
+  if (storyRunLive(root, topic, storyId)) return 'a run of this story is still going: wait for it to end';
+  return launchTreeProblem(topic, a, git);
+}
 
 export function releaseView(topic: string, storyId: string, root = ROOT): ReleaseView {
   const none = (can: string): ReleaseView => ({
@@ -82,6 +96,9 @@ export function releaseView(topic: string, storyId: string, root = ROOT): Releas
     if (events.some((e) => e.type === 'published'))
       return 'published once and taken down: a re-release is a new output';
     const other = group.all.find((o) => o.step.verb !== 'approve' && o.step.verb !== 'go-live');
+    // never one output's upload: the run makes the Shorts too, and a release without them would go out on its own
+    if (other && automated(other) && !other.step.failed)
+      return `${other.id} is not uploaded and checked yet: npm run run -- story ${topic} ${storyId} --approver "<your name>" does it, and makes the Shorts`;
     if (other) return `${other.id}: ${other.state.next}`;
     return manifest ? true : `no release manifest yet: npm run packaging -- manifest ${topic} ${storyId}`;
   };

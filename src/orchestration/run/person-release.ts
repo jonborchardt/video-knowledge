@@ -1,8 +1,9 @@
 // `npm run run -- release`: one person's click on one exact release, carried to the end. It chains what exists and adds
-// no check and no state of its own: the decision (`publish decide`), the launch (launch.ts), then the tick's two
-// publication steps limited to this story (the probe that takes the video live once its page is up, the Shorts after
-// it), and the site once more so the page carries the publication. The ledger and the launch record remember each step,
-// so running it again resumes. The review page starts it as its job; release-view.ts is what the page shows.
+// no validation and no state machine of its own, only a lock and the launch record's `byButton` mark: the decision
+// (`publish decide`), the launch (launch.ts), then the tick's two publication steps limited to this story (the probe
+// that takes the video live once its page is up, the Shorts after it), and the site once more so the page carries the
+// publication. The ledger and the launch record remember each step, so running it again resumes. The review page starts
+// it as its job; release-view.ts is what the page shows.
 import type { Automation } from '../../shared/automation';
 import { approverProblem } from '../../shared/approver';
 import { ROOT } from '../../shared/io';
@@ -12,19 +13,19 @@ import {
   type LaunchDeps,
   announceProblem,
   branchProblem,
+  cliStep,
   haltLaunch,
   launch,
   launchPaths,
-  launchTreeProblem,
   probeLaunches,
   readLaunch,
   refreshSite,
   writeLaunch,
 } from './launch';
-import { acquire, release, storyRunLive } from './lock';
+import { acquire, release } from './lock';
 import type { Mailer } from './mailer';
 import { type PublishDeps, clearTries, publishDue } from './publish-due';
-import { releaseHalt, releaseLockDir, releaseView } from './release-view';
+import { checkoutProblem, releaseHalt, releaseLockDir, releaseView } from './release-view';
 import { settleFinished } from './resume';
 import { committing } from './tick';
 
@@ -63,10 +64,8 @@ export async function releaseByPerson(
   if (problem) return refused(problem);
   const view = releaseView(topic, storyId, root);
   if (view.can !== true) return refused(view.can);
-  if (!a.launch.push) return refused('launch.push is off in automation.json: the page would never be deployed');
-  if (storyRunLive(root, topic, storyId)) return refused('a run of this story is still going: wait for it to end');
-  const tree = launchTreeProblem(topic, a, d.launch.git);
-  if (tree) return refused(tree);
+  const checkout = checkoutProblem(topic, storyId, a, d.launch.git, root);
+  if (checkout) return refused(checkout);
   const lockDir = releaseLockDir(topic, storyId, root);
   const got = acquire(lockDir, 'release', { now: d.now, staleMinutes: a.runs.lockStaleMinutes });
   if ('held' in got) return refused(`this release is still running (pid ${got.held.pid})`);
@@ -114,12 +113,9 @@ async function releaseLocked(
 
   // 1. the decision, on the release as the files are now. Before the video is public a resumed release is held to the
   // sha it was approved at (the view compares them); after it the Shorts' links move the sha and nothing is asked.
-  const manifestNow = async (): Promise<string | null> => {
-    const r = await run('packaging', ['manifest', topic, storyId]);
-    return r.status === 0 ? null : lastLine(r.stderr || r.stdout) || `packaging manifest failed (exit ${r.status})`;
-  };
+  const cli = cliStep({ run });
   if (!releaseView(topic, storyId, root).steps.find((s) => s.id === 'video')?.done) {
-    const why = await manifestNow();
+    const why = await cli('packaging', ['manifest', topic, storyId]);
     if (why) return { outcome: 'halted', why };
   }
   const view = releaseView(topic, storyId, root);
@@ -128,17 +124,13 @@ async function releaseLocked(
     if (!releaseSha || releaseSha !== o.release)
       return { outcome: 'refused', why: 'the release changed since the page was loaded: reload it' };
     const open = () => openRequest(loadLedger(topic, storyId, root)!, releaseSha, new Date(now()));
-    const verb = async (args: string[]): Promise<string | null> => {
-      const r = await run('publish', args);
-      return r.status === 0 ? null : lastLine(r.stderr || r.stdout) || `publish ${args[0]} failed (exit ${r.status})`;
-    };
     if (!open()) {
-      const why = await verb(['request', topic, storyId, '--channel', 'email', '--renew', '--by', o.by]);
+      const why = await cli('publish', ['request', topic, storyId, '--channel', 'email', '--renew', '--by', o.by]);
       if (why) return { outcome: 'halted', why };
     }
     const request = open()?.request;
     if (!request) return { outcome: 'halted', why: 'no open release request after asking for one' };
-    const why = await verb([
+    const why = await cli('publish', [
       'decide',
       topic,
       storyId,
@@ -200,5 +192,3 @@ async function releaseLocked(
   const why = await refreshSite(topic, storyId, a, d.launch, root);
   return why ? halted(why) : { outcome: 'done', why: null };
 }
-
-const lastLine = (s: string) => s.trim().split('\n').at(-1)!.trim();
